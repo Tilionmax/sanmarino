@@ -135,7 +135,7 @@ def diagnose_target_players(players, database_nation_id):
     output = []
     fields = (
         "uid", "unique_id", "name", "common_name", "full_name", "legal_name",
-        "first_name", "last_name", "age", "nation_id", "second_nation_ids",
+        "first_name", "last_name", "birth_date", "age", "nation_id", "second_nation_ids",
         "club_uid", "club_name"
     )
     for uid, expected_name in targets.items():
