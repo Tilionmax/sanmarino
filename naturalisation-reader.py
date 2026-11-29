@@ -357,7 +357,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 if key not in rows:
                     rows[key] = {
                         "uid": uid,
-                        "name": player_name(player),
+                        "name": player_name(player) or (tracked_player_history.get(str(uid), {}).get("name")),
                         "age": player_age(player) if player else None,
                         "position": player_positions(player) if player else None,
                         "currentClub": player.club_name if player else None,
