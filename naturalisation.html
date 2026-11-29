@@ -119,6 +119,8 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
    <pre id="targetPlayerDiagnosticData" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;background:#091625;border:1px solid var(--line);border-radius:10px;padding:14px;font:12px/1.5 ui-monospace,Consolas,monospace">Diagnostic en attente.</pre>
    <p class="reader-note">Le fichier exporté contient uniquement les données du joueur ciblé, les limites de recherche et les extraits hexadécimaux des candidats. La sauvegarde complète n'est pas exportée.</p>
    <button id="downloadTargetDiagnostic" type="button" disabled>⬇ Télécharger le diagnostic ciblé (.json)</button>
+   <button id="downloadRecoveryReport" type="button" disabled style="margin-top:10px">⬇ Télécharger le rapport de récupération normal (.json)</button>
+   <p class="reader-note">Ce rapport contient les résultats de l’analyse normale, notamment le bilan personRecovery. Il ne contient pas la sauvegarde FM complète.</p>
    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
     <button id="runDeepTargetDiagnostic" type="button" disabled>🔎 Lancer le diagnostic approfondi des 4 UID</button>
     <button id="downloadDeepTargetDiagnostic" type="button" disabled>⬇ Télécharger le diagnostic approfondi (.json)</button>
@@ -618,6 +620,23 @@ async function renderSaveResults(result){
   const blob=new Blob([JSON.stringify(window.latestDeepTargetDiagnostic,null,2)],{type:"application/json;charset=utf-8"});
   const url=URL.createObjectURL(blob),link=document.createElement("a");
   link.href=url;link.download="diagnostic-approfondi-naturalisation.json";
+  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+ const recoveryReportButton=$("downloadRecoveryReport");
+ recoveryReportButton.disabled=!result.personRecovery;
+ recoveryReportButton.onclick=()=>{
+  if(!result.personRecovery)return;
+  const payload={
+   saveName:result.saveName||selectedSaveFile?.name||null,
+   gameDate:result.gameDate||null,
+   fmsaveVersion:result.fmsaveVersion||null,
+   totalPlayersDecoded:Number(result.totalPlayersDecoded||0),
+   personRecovery:result.personRecovery,
+   targetPlayerDiagnostics:result.targetPlayerDiagnostics||[]
+  };
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=url;link.download="rapport-recuperation-normale-naturalisation.json";
   document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  const diagnosticButton=$("downloadTargetDiagnostic");
