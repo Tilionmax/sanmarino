@@ -582,6 +582,7 @@ async function saveSeasonStats(result){
  const season=getTrackedSeason(result.gameDate);
  if(!season)return {saved:false,season:null,reason:"La date de la sauvegarde est antérieure au début du suivi (1er juillet 2026) ou indisponible."};
  const players=Array.isArray(result.players)?result.players:[];
+ const resetUids=new Set((result.resetPlayerHistoryUids||[]).map(String));
  const excludedUidsFromReader=new Set((result.excludedPlayerUids||[]).map(String));
  const playersByUid={};
  for(const player of players){
@@ -603,7 +604,7 @@ async function saveSeasonStats(result){
  (result.excludedPlayerUids||[]).forEach(uid=>excludedUids.add(String(uid)));
  const mergedPlayers={};
  Object.entries(previousPlayers).forEach(([uid,entry])=>{
-  if(excludedUids.has(String(uid)))return;
+  if(excludedUids.has(String(uid))||resetUids.has(String(uid)))return;
   const priorClubs=Array.isArray(entry.clubs)?entry.clubs:[];
   if(priorClubs.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()))){
    mergedPlayers[uid]=entry;
@@ -623,7 +624,7 @@ async function saveSeasonStats(result){
   const saved=snapshot.data()||{},cleanedPlayers={};
   let changed=false;
   Object.entries(saved.players||{}).forEach(([uid,entry])=>{
-   if(excludedUids.has(String(uid))){changed=true;return;}
+   if(excludedUids.has(String(uid))||resetUids.has(String(uid))){changed=true;return;}
    cleanedPlayers[uid]=entry;
   });
   if(changed)await setDoc(doc(db,"users",currentUser.uid,"data",snapshot.id),{...saved,players:cleanedPlayers,updatedAt:serverTimestamp()});
