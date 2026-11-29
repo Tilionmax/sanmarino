@@ -129,7 +129,10 @@ def diagnostic_value(value):
 def diagnose_target_players(players, database_nation_id):
     targets = {
         36526005: "Leonardo Sampaolesi",
-        2000305705: "Manuel Michelotti"
+        2000305705: "Manuel Michelotti",
+        2000303285: "Joueur Nom non lu — UID 2000303285",
+        36533133: "Joueur Nom non lu — UID 36533133",
+        36526523: "Joueur Nom non lu — UID 36526523"
     }
     by_uid = {getattr(player, "uid", None): player for player in players}
     by_unique_id = {
