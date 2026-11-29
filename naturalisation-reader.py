@@ -596,6 +596,56 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 tracked_player_history = json.loads(tracked_player_history_json or "{}")
             except (TypeError, ValueError):
                 tracked_player_history = {}
+
+            # Diagnostic uniquement : lire les archives de saisons conservées par FM.
+            # L'ordre des lignes n'étant pas garanti chronologique et l'année restant
+            # une valeur candidate, ces données ne modifient jamais le compteur.
+            archived_history_diagnostic = []
+            archived_history_reader_error = None
+            archived_history_rows_total = 0
+            archived_history_players = set()
+            diagnostic_uids = set()
+            for uid_text in tracked_player_history:
+                if str(uid_text).startswith("_"):
+                    continue
+                try:
+                    diagnostic_uids.add(int(uid_text))
+                except (TypeError, ValueError):
+                    pass
+            diagnostic_uids.update(
+                uid for uid, player in player_by_uid.items()
+                if player.club_uid in tracked_club_uids
+            )
+            try:
+                archived_rows = list(save.player_season_history())
+                archived_history_rows_total = len(archived_rows)
+                for index, row in enumerate(archived_rows):
+                    if row.player_uid not in diagnostic_uids:
+                        continue
+                    archived_history_players.add(row.player_uid)
+                    kind = getattr(row.kind, "value", getattr(row.kind, "name", str(row.kind)))
+                    archived_history_diagnostic.append({
+                        "storedOrder": index,
+                        "playerUid": row.player_uid,
+                        "playerName": row.player_name,
+                        "seasonYearCandidate": row.season_year,
+                        "competitionReferenceCandidate": row.competition_reference,
+                        "kind": str(kind),
+                        "clubUid": row.club_uid,
+                        "clubName": row.club_name,
+                        "teamId": row.team_id,
+                        "starts": row.starts,
+                        "substituteAppearances": row.substitute_appearances,
+                        "appearances": appearances(row),
+                        "minutes": row.minutes
+                    })
+            except Exception as exc:
+                archived_history_reader_error = type(exc).__name__ + ": " + str(exc)[:500]
+                messages.append(
+                    "Lecture de l'historique des saisons archivé indisponible : "
+                    + archived_history_reader_error
+                )
+
             excluded_staff_uids = {str(uid) for uid in retired_staff_uids}
             excluded_staff_uids.update(str(uid) for uid in tracked_player_history.get("_excludedStaffUids", []))
             reset_player_history_uids = set()
@@ -735,6 +785,10 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 "totalClubsDecoded": len(clubs),
                 "currentStatsRows": len(current_stats),
                 "currentStatsKinds": kind_counts,
+                "archivedHistoryRowsTotal": archived_history_rows_total,
+                "archivedHistoryTrackedPlayers": len(archived_history_players),
+                "archivedHistoryReaderError": archived_history_reader_error,
+                "archivedHistoryDiagnostic": archived_history_diagnostic,
                 "nationMap": nation_map,
                 "trackedClubCount": len(tracked_club_names),
                 "trackedClubNames": tracked_club_names,
