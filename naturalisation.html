@@ -400,12 +400,14 @@ async function loadTrackedPlayerHistory(){
  const exclusionsSnapshot=await getDoc(doc(db,"users",currentUser.uid,"data","naturalisation-exclusions"));
  const excludedUids=exclusionsSnapshot.exists()&&Array.isArray(exclusionsSnapshot.data().uids)?exclusionsSnapshot.data().uids.map(String):[];
  const trackedSet=new Set(trackedClubNames.map(name=>String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
- const history={_excludedSammarineseUids:excludedUids};
+ const history={_excludedSammarineseUids:excludedUids,_excludedStaffUids:excludedUids};
+ const excludedSet=new Set(excludedUids);
  snapshots.forEach(snapshot=>{
   if(!snapshot.id.startsWith("naturalisation-")||snapshot.id==="naturalisation-exclusions")return;
   const saved=snapshot.data()||{};
   if(Number(saved.seasonStartYear)<2026)return;
   Object.entries(saved.players||{}).forEach(([uid,entry])=>{
+   if(excludedSet.has(String(uid)))return;
    const clubs=Array.isArray(entry.clubs)?entry.clubs:[];
    const wasTracked=clubs.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
    if(!wasTracked)return;
@@ -432,7 +434,7 @@ async function startSaveReader(file){
   setReaderStatus("ÉCHEC — Impossible de récupérer l’historique des joueurs dans Firebase : "+(error.message||String(error)), "failed");
  }
 }
-readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-general-recovery-fmsave-0149-20261129", {type:"module"});
+readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-retired-staff-fmsave-0149-20261129", {type:"module"});
 readerWorker.onmessage=(event)=>{
  const data=event.data||{};
  if(data.type==="progress"){
@@ -498,9 +500,10 @@ async function saveSeasonStats(result){
  const season=getTrackedSeason(result.gameDate);
  if(!season)return {saved:false,season:null,reason:"La date de la sauvegarde est antérieure au début du suivi (1er juillet 2026) ou indisponible."};
  const players=Array.isArray(result.players)?result.players:[];
+ const excludedUidsFromReader=new Set((result.excludedPlayerUids||[]).map(String));
  const playersByUid={};
  for(const player of players){
-  if(player.uid===null||player.uid===undefined)continue;
+  if(player.uid===null||player.uid===undefined||excludedUidsFromReader.has(String(player.uid)))continue;
   playersByUid[String(player.uid)]={
    uid:Number(player.uid),name:player.name||null,age:player.age??null,position:player.position||null,
    appearances:Number(player.currentSeasonAppearances)||0,
@@ -533,6 +536,18 @@ async function saveSeasonStats(result){
   players:mergedPlayers,updatedAt:serverTimestamp()
  });
  const snapshots=await getDocs(collection(db,"users",currentUser.uid,"data"));
+ // Purger les exclusions des saisons antérieures pour qu'elles ne reviennent
+ // ni dans l'historique ni dans les cumuls d'apparitions.
+ for(const snapshot of snapshots){
+  if(!snapshot.id.startsWith("naturalisation-")||snapshot.id==="naturalisation-exclusions")continue;
+  const saved=snapshot.data()||{},cleanedPlayers={};
+  let changed=false;
+  Object.entries(saved.players||{}).forEach(([uid,entry])=>{
+   if(excludedUids.has(String(uid))){changed=true;return;}
+   cleanedPlayers[uid]=entry;
+  });
+  if(changed)await setDoc(doc(db,"users",currentUser.uid,"data",snapshot.id),{...saved,players:cleanedPlayers,updatedAt:serverTimestamp()});
+ }
  const totals={};
  snapshots.forEach(snapshot=>{
   if(!snapshot.id.startsWith("naturalisation-"))return;
@@ -572,7 +587,7 @@ async function renderSaveResults(result){
   setReaderStatus("DIAGNOSTIC APPROFONDI — Démarrage d'un moteur isolé, sans réutiliser la mémoire de la lecture normale.");
   if(window.deepDiagnosticWorker){try{window.deepDiagnosticWorker.terminate();}catch{}}
   try{readerWorker.terminate();}catch{}
-  const diagnosticWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-general-recovery-fmsave-0149-20261129",{type:"module"});
+  const diagnosticWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-retired-staff-fmsave-0149-20261129",{type:"module"});
   window.deepDiagnosticWorker=diagnosticWorker;
   let diagnosticStarted=false;
   diagnosticWorker.onmessage=(event)=>{
