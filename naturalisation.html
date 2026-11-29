@@ -113,22 +113,6 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
   <h2>Résultat de l’analyse de la sauvegarde</h2>
   <div id="saveSummary" class="file-meta"></div>
 
-  <div class="audit-block" id="targetPlayerDiagnostic">
-   <h3>Diagnostic ciblé — Sampaolesi et Michelotti</h3>
-   <p class="reader-note">Données brutes récupérées par le lecteur fmsave pour les deux UID signalés. Tu pourras copier le contenu et me le transmettre.</p>
-   <pre id="targetPlayerDiagnosticData" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;background:#091625;border:1px solid var(--line);border-radius:10px;padding:14px;font:12px/1.5 ui-monospace,Consolas,monospace">Diagnostic en attente.</pre>
-   <p class="reader-note">Le fichier exporté contient uniquement les données du joueur ciblé, les limites de recherche et les extraits hexadécimaux des candidats. La sauvegarde complète n'est pas exportée.</p>
-   <button id="downloadTargetDiagnostic" type="button" disabled>⬇ Télécharger le diagnostic ciblé (.json)</button>
-   <button id="downloadRecoveryReport" type="button" disabled style="margin-top:10px">⬇ Télécharger le rapport de récupération normal (.json)</button>
-   <p class="reader-note">Ce rapport contient les résultats de l’analyse normale, notamment le bilan personRecovery. Il ne contient pas la sauvegarde FM complète.</p>
-   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
-    <button id="runDeepTargetDiagnostic" type="button" disabled>🔎 Lancer le diagnostic approfondi des 4 UID</button>
-    <button id="downloadDeepTargetDiagnostic" type="button" disabled>⬇ Télécharger le diagnostic approfondi (.json)</button>
-   </div>
-   <p id="deepDiagnosticStatus" class="reader-note" role="status">Le diagnostic approfondi est indépendant et ne se lance qu’à la demande.</p>
-   <pre id="deepTargetDiagnosticData" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;background:#091625;border:1px solid var(--line);border-radius:10px;padding:14px;font:12px/1.5 ui-monospace,Consolas,monospace">Diagnostic approfondi non lancé.</pre>
-  </div>
-
   <div class="audit-block" id="multiClubAudit">
    <h3>Joueurs ayant évolué dans plusieurs clubs saint-marinais au cours d’une même saison</h3>
    <div id="multiClubRows"><p class="reader-note">Contrôle en attente des résultats de l’analyse.</p></div>
@@ -492,13 +476,6 @@ readerWorker.onmessage=(event)=>{
   if(pendingRead){const file=pendingRead;pendingRead=null;startSaveReader(file);}
  }else if(data.type==="result"){
   renderSaveResults(data.data);
- }else if(data.type==="deep-diagnostic-result"){
-  window.latestDeepTargetDiagnostic=data.data;
-  $("deepTargetDiagnosticData").textContent=JSON.stringify(data.data,null,2);
-  $("deepDiagnosticStatus").textContent="Diagnostic approfondi terminé. Tu peux télécharger le JSON et me le transmettre.";
-  $("downloadDeepTargetDiagnostic").disabled=false;
-  $("runDeepTargetDiagnostic").disabled=false;
-  setReaderStatus("DIAGNOSTIC APPROFONDI TERMINÉ — Les quatre UID ont été examinés séparément.","good");
  }else if(data.type==="error"){
   $("runDeepTargetDiagnostic").disabled=false;
   $("deepDiagnosticStatus").textContent="Échec du diagnostic : "+data.message;
@@ -614,76 +591,7 @@ async function renderSaveResults(result){
  try{saveResult=await saveSeasonStats(result);}catch(error){saveError=error;console.error("Naturalisation stats save error:",error);}
 
  $("playerResults").hidden=false;
- window.latestDeepTargetDiagnostic=null;
- $("downloadDeepTargetDiagnostic").disabled=true;
- $("deepTargetDiagnosticData").textContent="Diagnostic approfondi non lancé.";
- $("deepDiagnosticStatus").textContent="Le diagnostic approfondi est indépendant et ne se lance qu’à la demande.";
- $("targetPlayerDiagnosticData").textContent=JSON.stringify(
-  Array.isArray(result.targetPlayerDiagnostics)?result.targetPlayerDiagnostics:[],
-  null,2
- );
- const deepRunButton=$("runDeepTargetDiagnostic");
- deepRunButton.disabled=!selectedSaveFile;
- deepRunButton.onclick=()=>{
-  if(!selectedSaveFile)return;
-  deepRunButton.disabled=true;
-  $("downloadDeepTargetDiagnostic").disabled=true;
-  $("deepTargetDiagnosticData").textContent="Démarrage d'un moteur Python indépendant…";
-  $("deepDiagnosticStatus").textContent="Préparation d'un moteur isolé pour éviter de réutiliser la mémoire de l'analyse normale.";
-  setReaderStatus("DIAGNOSTIC APPROFONDI — Démarrage d'un moteur isolé, sans réutiliser la mémoire de la lecture normale.");
-  if(window.deepDiagnosticWorker){try{window.deepDiagnosticWorker.terminate();}catch{}}
-  try{readerWorker.terminate();}catch{}
-  const diagnosticWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-retired-staff-fmsave-0149-20261129",{type:"module"});
-  window.deepDiagnosticWorker=diagnosticWorker;
-  let diagnosticStarted=false;
-  diagnosticWorker.onmessage=(event)=>{
-   const data=event.data||{};
-   if(data.type==="progress"){
-    $("deepDiagnosticStatus").textContent=data.message;
-    setReaderStatus("DIAGNOSTIC APPROFONDI — "+data.message);
-   }else if(data.type==="ready"){
-    if(!diagnosticStarted){
-     diagnosticStarted=true;
-     $("deepTargetDiagnosticData").textContent="Moteur isolé prêt. Lecture des quatre blocs personnels…";
-     diagnosticWorker.postMessage({type:"deep-diagnose",file:selectedSaveFile});
-    }
-   }else if(data.type==="deep-diagnostic-result"){
-    window.latestDeepTargetDiagnostic=data.data;
-    $("deepTargetDiagnosticData").textContent=JSON.stringify(data.data,null,2);
-    $("deepDiagnosticStatus").textContent="Diagnostic approfondi terminé. Tu peux télécharger le JSON et me le transmettre.";
-    $("downloadDeepTargetDiagnostic").disabled=false;
-    deepRunButton.disabled=false;
-    setReaderStatus("DIAGNOSTIC APPROFONDI TERMINÉ — Les quatre UID ont été examinés séparément.","good");
-    diagnosticWorker.terminate();
-    window.deepDiagnosticWorker=null;
-   }else if(data.type==="error"){
-    $("deepDiagnosticStatus").textContent="Échec du diagnostic : "+data.message;
-    $("deepTargetDiagnosticData").textContent=data.message;
-    deepRunButton.disabled=false;
-    setReaderStatus("ÉCHEC DU DIAGNOSTIC APPROFONDI — "+data.message,"failed");
-    diagnosticWorker.terminate();
-    window.deepDiagnosticWorker=null;
-   }
-  };
-  diagnosticWorker.onerror=(event)=>{
-   const message=event.message||"Erreur inconnue du moteur de diagnostic.";
-   $("deepDiagnosticStatus").textContent="Échec du diagnostic : "+message;
-   $("deepTargetDiagnosticData").textContent=message;
-   deepRunButton.disabled=false;
-   setReaderStatus("ÉCHEC DU DIAGNOSTIC APPROFONDI — "+message,"failed");
-   diagnosticWorker.terminate();
-   window.deepDiagnosticWorker=null;
-  };
-  diagnosticWorker.postMessage({type:"boot"});
- };
- $("downloadDeepTargetDiagnostic").onclick=()=>{
-  if(!window.latestDeepTargetDiagnostic)return;
-  const blob=new Blob([JSON.stringify(window.latestDeepTargetDiagnostic,null,2)],{type:"application/json;charset=utf-8"});
-  const url=URL.createObjectURL(blob),link=document.createElement("a");
-  link.href=url;link.download="diagnostic-approfondi-naturalisation.json";
-  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
- };
- const recoveryReportButton=$("downloadRecoveryReport");
+ window.const recoveryReportButton=$("downloadRecoveryReport");
  recoveryReportButton.disabled=!result.personRecovery;
  recoveryReportButton.onclick=()=>{
   if(!result.personRecovery)return;
@@ -693,7 +601,7 @@ async function renderSaveResults(result){
    fmsaveVersion:result.fmsaveVersion||null,
    totalPlayersDecoded:Number(result.totalPlayersDecoded||0),
    personRecovery:result.personRecovery,
-   targetPlayerDiagnostics:result.targetPlayerDiagnostics||[],
+   
    excludedPlayerUids:result.excludedPlayerUids||[],
    excludedRetiredStaffPlayers:Number(result.excludedRetiredStaffPlayers||0),
    retiredStaffAudit:result.retiredStaffAudit||null,
@@ -702,20 +610,6 @@ async function renderSaveResults(result){
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
   const url=URL.createObjectURL(blob),link=document.createElement("a");
   link.href=url;link.download="rapport-recuperation-normale-naturalisation.json";
-  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
- };
- const diagnosticButton=$("downloadTargetDiagnostic");
- diagnosticButton.disabled=!result.deepTargetDiagnostic;
- diagnosticButton.onclick=()=>{
-  if(!result.deepTargetDiagnostic)return;
-  const payload={saveName:result.saveName||null,gameDate:result.gameDate||null,
-   fmsaveVersion:result.fmsaveVersion||null,
-   targetPlayerDiagnostics:result.targetPlayerDiagnostics||[],
-   deepTargetDiagnostic:result.deepTargetDiagnostic||null,
-   deepTargetDiagnostics:result.deepTargetDiagnostics||[]};
-  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
-  const url=URL.createObjectURL(blob),link=document.createElement("a");
-  link.href=url;link.download="diagnostic-naturalisation-joueurs.json";
   document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  $("saveSummary").innerHTML=[
