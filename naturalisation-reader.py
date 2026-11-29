@@ -432,7 +432,11 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 for candidate in staff_candidates:
                     employment = getattr(candidate, "employment", None)
                     employment_value = getattr(employment, "value", str(employment)).casefold()
-                    if employment_value == "free_agent" and getattr(candidate, "uid", None) is not None:
+                    # FM27/fmsave peut laisser employment à "unknown" pour un profil
+                    # de staff sans poste (aucune appointment). Un candidat staff sans
+                    # appointment ne doit pas être conservé comme joueur dans le suivi.
+                    appointments = getattr(candidate, "appointments", ()) or ()
+                    if employment_value in ("free_agent", "unknown") and not appointments and getattr(candidate, "uid", None) is not None:
                         retired_staff_uids.add(int(candidate.uid))
             except Exception as exc:
                 staff_candidates_error = type(exc).__name__
