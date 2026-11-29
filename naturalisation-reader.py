@@ -524,7 +524,6 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             current_counts = {}
             current_clubs = {}
             kind_counts = {}
-            foreign_club_appearance_uids = set()
             current_stats = list(save.player_season_stats())
             analysis_timings["loadSeasonStatsMs"] = round((time.perf_counter() - phase_started) * 1000)
             phase_started = time.perf_counter()
@@ -534,8 +533,6 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 if not ("league" in kind or "cup" in kind or "continental" in kind):
                     continue
                 if row.club_uid not in tracked_club_uids:
-                    if row.player_uid is not None and appearances(row) > 0:
-                        foreign_club_appearance_uids.add(row.player_uid)
                     continue
                 key = (row.player_uid, row.club_uid)
                 current_counts[key] = current_counts.get(key, 0) + appearances(row)
@@ -666,9 +663,6 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     reset_player_history_uids.add(key)
                     continue
                 if player.club_uid is not None and player.club_uid not in tracked_club_uids:
-                    reset_player_history_uids.add(key)
-                    continue
-                if uid in foreign_club_appearance_uids:
                     reset_player_history_uids.add(key)
                     continue
                 if key not in rows:
