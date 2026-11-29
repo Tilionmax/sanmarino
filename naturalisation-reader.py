@@ -640,11 +640,16 @@ def diagnose_deep_targets(path):
             person_decoder = decoder.person_decoder
             original_try_candidate = PersonBlockDecoder._try_candidate
             active_trace = {"candidates": None}
+            active_trace["first_accepted_result"] = None
+            active_trace["first_accepted_block_start"] = None
 
             def traced_try_candidate(instance, source, birth_offset, end_offset):
                 result = original_try_candidate(instance, source, birth_offset, end_offset)
                 candidates = active_trace["candidates"]
                 if candidates is not None:
+                    if result is not None and active_trace["first_accepted_result"] is None:
+                        active_trace["first_accepted_result"] = result
+                        active_trace["first_accepted_block_start"] = instance.last_block_start
                     candidate = {
                         "birthDateOffset": int(birth_offset),
                         "accepted": result is not None,
@@ -702,11 +707,22 @@ def diagnose_deep_targets(path):
                     search_start = record_offset + decoder.person_window_start_offset
                     candidates = []
                     active_trace["candidates"] = candidates
+                    active_trace["first_accepted_result"] = None
+                    active_trace["first_accepted_block_start"] = None
                     person = decoder.decode_person(
                         game_db, record_offset, record_end, closing,
                         pindex=pindex, uid=uid
                     )
                     active_trace["candidates"] = None
+                    recovered_from_candidate = False
+                    recovered_block_start = None
+                    if person is None and active_trace["first_accepted_result"] is not None:
+                        # Sans offset de fermeture exploitable, le décodeur principal
+                        # peut refuser le bloc. Récupérer uniquement le premier candidat
+                        # accepté dans la fenêtre de cet UID, sans utiliser le nom supposé.
+                        person = active_trace["first_accepted_result"]
+                        recovered_from_candidate = True
+                        recovered_block_start = active_trace["first_accepted_block_start"]
                     decoded = None
                     if person is not None:
                         decoded = {
@@ -747,12 +763,19 @@ def diagnose_deep_targets(path):
                         "candidateLimit": len(candidates),
                         "candidates": candidates,
                         "decoded": decoded,
+                        "recoveredFromAcceptedCandidate": recovered_from_candidate,
+                        "recoveredBlockStart": (
+                            int(recovered_block_start)
+                            if recovered_block_start is not None else None
+                        ),
                         "lastAcceptedBlockStart": (
                             int(person_decoder.last_block_start)
                             if person_decoder.last_block_start is not None else None
                         ),
                         "note": (
-                            "Bloc personnel décodé."
+                            "Bloc personnel récupéré depuis le premier candidat accepté de la fenêtre ; en-tête de fermeture incomplet."
+                            if recovered_from_candidate else
+                            "Bloc personnel décodé normalement."
                             if decoded else
                             "Aucun candidat personnel validé dans la fenêtre de cet UID."
                         )
