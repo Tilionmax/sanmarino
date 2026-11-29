@@ -599,3 +599,164 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             }, ensure_ascii=False)
         finally:
             save.close()
+
+
+def diagnose_deep_targets(path):
+    """Diagnostic indépendant : ne décode que les blocs personnels des quatre UID ciblés.
+
+    La lecture complète save.players() n'est pas relancée. On réutilise l'index des
+    enregistrements et on appelle le décodeur personnel uniquement sur les fenêtres
+    des joueurs demandés.
+    """
+    from fmsave._layouts import ContractLayout, PersonBlockLayout, find_layout
+    from fmsave.readers._common import GAME_DB_SECTION
+    from fmsave.readers.persons import PersonBlockDecoder
+    from fmsave.readers.player_scan import window_end
+    from fmsave.readers.players import build_player_decoder
+
+    targets = {
+        36526005: "Leonardo Sampaolesi",
+        36526523: "Hypothèse : Thomas Gualtieri (à confirmer)",
+        36533133: "Hypothèse : Massimiliano Moretto (à confirmer)",
+        2000303285: "Hypothèse : Simone Lezzi (très incertain)"
+    }
+    save = fmsave.open(path)
+    try:
+        context = save._context
+        info = context.info
+        if info.game_date is None:
+            raise ValueError("La date de la sauvegarde est indisponible : décodage des blocs personnels impossible.")
+        schema = info.section_schemas.get(GAME_DB_SECTION)
+        records = context.player_records()
+        with context.section(GAME_DB_SECTION) as game_db:
+            club_index = context.club_index()
+            name_pools = context.name_pools()
+            person_layout = find_layout(PersonBlockLayout, GAME_DB_SECTION, schema, info.build).layout
+            contract_layout = find_layout(ContractLayout, GAME_DB_SECTION, schema, info.build).layout
+            decoder = build_player_decoder(
+                records.layout, club_index, name_pools, info.game_date,
+                person_layout, contract_layout, info.file_name
+            )
+            person_decoder = decoder.person_decoder
+            original_try_candidate = PersonBlockDecoder._try_candidate
+            active_trace = {"candidates": None}
+
+            def traced_try_candidate(instance, source, birth_offset, end_offset):
+                result = original_try_candidate(instance, source, birth_offset, end_offset)
+                candidates = active_trace["candidates"]
+                if candidates is not None:
+                    candidate = {
+                        "birthDateOffset": int(birth_offset),
+                        "accepted": result is not None,
+                        "blockStart": (
+                            int(instance.last_block_start)
+                            if result is not None and instance.last_block_start is not None
+                            else None
+                        )
+                    }
+                    if result is not None:
+                        candidate["decoded"] = {
+                            "name": result[0],
+                            "firstName": result[1],
+                            "lastName": result[2],
+                            "commonName": result[3],
+                            "fullName": result[4],
+                            "legalName": result[5],
+                            "birthDate": result[6].isoformat() if result[6] else None,
+                            "age": result[7],
+                            "nationIdLocal": result[8],
+                            "secondNationIdsLocal": list(result[9] or ())
+                        }
+                    candidates.append(candidate)
+                return result
+
+            output = []
+            try:
+                PersonBlockDecoder._try_candidate = traced_try_candidate
+                game_db_length = len(game_db)
+                last_position = len(records.record_offsets) - 1
+                for uid, expected_name in targets.items():
+                    position = records.position_by_uid.get(uid)
+                    if position is None:
+                        output.append({
+                            "targetUid": uid, "targetName": expected_name,
+                            "found": False,
+                            "note": "UID absent de l'index local des joueurs, ou enregistrement ambigu."
+                        })
+                        continue
+                    record_offset = int(records.record_offsets[position])
+                    record_end = window_end(records, position, game_db_length)
+                    pindex = int(records.pindexes[position])
+                    next_ambiguous = position + 1 in records.ambiguous_positions
+                    closing = decoder.closing_header(
+                        game_db, record_offset, record_end, pindex, uid,
+                        is_last_record=position == last_position,
+                        next_record_ambiguous=next_ambiguous
+                    )
+                    closing_offset = None if closing is None else int(closing.offset)
+                    search_end = record_end if closing_offset is None else closing_offset
+                    search_start = record_offset + decoder.person_window_start_offset
+                    candidates = []
+                    active_trace["candidates"] = candidates
+                    person = decoder.decode_person(
+                        game_db, record_offset, record_end, closing,
+                        pindex=pindex, uid=uid
+                    )
+                    active_trace["candidates"] = None
+                    decoded = None
+                    if person is not None:
+                        decoded = {
+                            "name": person[0],
+                            "firstName": person[1],
+                            "lastName": person[2],
+                            "commonName": person[3],
+                            "fullName": person[4],
+                            "legalName": person[5],
+                            "birthDate": person[6].isoformat() if person[6] else None,
+                            "age": person[7],
+                            "nationIdLocal": person[8],
+                            "secondNationIdsLocal": list(person[9] or ())
+                        }
+                    output.append({
+                        "targetUid": uid,
+                        "targetName": expected_name,
+                        "found": True,
+                        "playerRecord": {
+                            "position": int(position),
+                            "recordOffset": record_offset,
+                            "recordWindowEnd": int(record_end),
+                            "pindex": pindex,
+                            "uid": uid,
+                            "uniqueIdFromClosingHeader": int(closing.uid) if closing is not None else None,
+                            "closingHeaderOffset": closing_offset
+                        },
+                        "searchWindow": {
+                            "start": int(search_start),
+                            "end": int(search_end),
+                            "length": max(0, int(search_end) - int(search_start))
+                        },
+                        "candidateCountCaptured": len(candidates),
+                        "candidateLimit": len(candidates),
+                        "candidates": candidates,
+                        "decoded": decoded,
+                        "lastAcceptedBlockStart": (
+                            int(person_decoder.last_block_start)
+                            if person_decoder.last_block_start is not None else None
+                        ),
+                        "note": (
+                            "Bloc personnel décodé."
+                            if decoded else
+                            "Aucun candidat personnel validé dans la fenêtre de cet UID."
+                        )
+                    })
+            finally:
+                active_trace["candidates"] = None
+                PersonBlockDecoder._try_candidate = original_try_candidate
+        return json.dumps({
+            "saveName": info.file_name,
+            "gameDate": info.game_date.isoformat() if info.game_date else None,
+            "fmsaveVersion": "0.14.8",
+            "deepTargetDiagnostics": output
+        }, ensure_ascii=False)
+    finally:
+        save.close()
