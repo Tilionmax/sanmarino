@@ -200,153 +200,6 @@ def diagnose_target_players(players, database_nation_id):
 
 
 
-def capture_person_block_trace(targets):
-    """Trace les blocs personnels de plusieurs joueurs ciblés pendant un seul parcours."""
-    from fmsave.readers.players import PlayerDecoder
-    from fmsave.readers.persons import PersonBlockDecoder
-
-    states = {
-        uid: {
-            "targetUid": uid,
-            "targetName": expected_name,
-            "active": False,
-            "captured": False,
-            "candidates": [],
-            "decodedResults": []
-        }
-        for uid, expected_name in targets.items()
-    }
-    active_state = {"value": None}
-    original_player = PlayerDecoder.decode_person
-    original_decode = PersonBlockDecoder.decode
-    original_candidate = PersonBlockDecoder._try_candidate
-
-    def traced_player(self, game_db, record_offset, record_window_end, closing_header, *, pindex, uid):
-        target_state = states.get(uid)
-        if target_state is None:
-            return original_player(
-                self, game_db, record_offset, record_window_end, closing_header,
-                pindex=pindex, uid=uid
-            )
-        target_state["active"] = True
-        target_state["captured"] = True
-        active_state["value"] = target_state
-        target_state["playerRecord"] = {
-            "uid": uid,
-            "pindex": pindex,
-            "recordOffset": record_offset,
-            "recordWindowEnd": record_window_end,
-            "recordWindowLength": max(0, record_window_end - record_offset),
-            "personWindowStart": record_offset + self.person_window_start_offset,
-            "closingHeader": None if closing_header is None else {
-                "offset": getattr(closing_header, "offset", None),
-                "uid": getattr(closing_header, "uid", None)
-            },
-            "decodeExtent": self.layout.decode_extent,
-            "allocatedUidMinimum": self.layout.allocated_uid_minimum
-        }
-        try:
-            return original_player(
-                self, game_db, record_offset, record_window_end, closing_header,
-                pindex=pindex, uid=uid
-            )
-        finally:
-            target_state["active"] = False
-            active_state["value"] = None
-
-    def traced_decode(self, game_db, window_start, window_end, personality_floor=None):
-        target_state = active_state["value"]
-        if target_state is not None and target_state["active"]:
-            target_state["searchWindow"] = {
-                "start": window_start,
-                "end": window_end,
-                "length": max(0, window_end - window_start),
-                "personalityFloor": personality_floor,
-                "requiresUniqueCandidate": self.require_unique_candidate,
-                "zeroOffsetFromBirth": self.zero_offset_from_birth,
-                "markerNeedleHex": self.marker_needle.hex(),
-                "personalityHighest": self.personality_highest,
-                "legalNameLengthMin": self.legal_name_length_min,
-                "legalNameLengthMax": self.legal_name_length_max
-            }
-            target_state["decodedResults"] = []
-        decoded = original_decode(self, game_db, window_start, window_end, personality_floor)
-        # Conserver le mécanisme de secours déjà utilisé pour Leonardo.
-        # Les noms supposés des trois autres joueurs ne servent pas à attribuer
-        # une identité ni à sélectionner arbitrairement un bloc.
-        if target_state is not None and target_state["active"] and decoded is None:
-            expected_name = target_state["targetName"]
-            if expected_name == "Leonardo Sampaolesi":
-                matches = [
-                    candidate for candidate in target_state["decodedResults"]
-                    if candidate and norm(candidate[0]) == norm(expected_name)
-                ]
-                if len(matches) == 1:
-                    return matches[0]
-        return decoded
-
-    def traced_candidate(self, game_db, birth_date_offset, window_end):
-        target_state = active_state["value"]
-        if target_state is None or not target_state["active"] or len(target_state["candidates"]) >= 100:
-            return original_candidate(self, game_db, birth_date_offset, window_end)
-        start = max(0, birth_date_offset - 48)
-        end = min(len(game_db), birth_date_offset + 96)
-        item = {
-            "birthDateOffset": birth_date_offset,
-            "windowEnd": window_end,
-            "bytesStart": start,
-            "bytesHex": game_db[start:end].hex()
-        }
-        try:
-            result = original_candidate(self, game_db, birth_date_offset, window_end)
-            item["accepted"] = result is not None
-            item["validatedBlockStart"] = self.last_block_start if result is not None else None
-            if result is not None:
-                target_state["decodedResults"].append(result)
-                item["decodedFields"] = {
-                    "name": result[0],
-                    "firstName": result[1],
-                    "lastName": result[2],
-                    "commonName": result[3],
-                    "fullName": result[4],
-                    "legalName": result[5],
-                    "birthDate": result[6].isoformat() if result[6] is not None else None,
-                    "age": result[7],
-                    "nationId": result[8],
-                    "secondNationIds": list(result[9] or ()),
-                    "homeGrownNationIds": list(result[10] or ()),
-                    "homeGrownClubUids": list(result[11] or ()),
-                    "homeGrownClubNames": list(result[12] or ())
-                }
-                if self.last_block_start is not None:
-                    from fmsave.readers import persons as persons_reader
-                    name_values = persons_reader._NAME_BLOCK_STRUCT.unpack_from(
-                        game_db, self.last_block_start + self.trait_bits_offset_from_block_start
-                    )
-                    item["nameIds"] = {
-                        "firstNameId": name_values[1],
-                        "surnameId": name_values[3],
-                        "commonNameId": name_values[5]
-                    }
-            return result
-        except Exception as exc:
-            item["error"] = type(exc).__name__ + ": " + str(exc)
-            raise
-        finally:
-            target_state["candidates"].append(item)
-
-    PlayerDecoder.decode_person = traced_player
-    PersonBlockDecoder.decode = traced_decode
-    PersonBlockDecoder._try_candidate = traced_candidate
-
-    def restore():
-        PlayerDecoder.decode_person = original_player
-        PersonBlockDecoder.decode = original_decode
-        PersonBlockDecoder._try_candidate = original_candidate
-
-    return states, restore
-
-
 def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
     # Les identifiants uniques fournis par l'utilisateur sont la référence.
     # Les noms de clubs et la configuration Firebase ne servent plus à la détection.
@@ -372,33 +225,26 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     return nation_database_ids.get(int(local_id))
                 except (TypeError, ValueError):
                     return None
-            deep_trace_targets = {
+            # Lecture standard sans instrumentation du décodeur : cette étape
+            # doit rester identique au lecteur qui fonctionnait avant le traçage.
+            players = list(save.players())
+            target_player_diagnostics = diagnose_target_players(players, database_nation_id)
+            deep_target_diagnostics = [{
+                "targetName": name,
+                "targetUid": uid,
+                "traceCaptured": False,
+                "playerRecord": None,
+                "searchWindow": None,
+                "candidateCountCaptured": 0,
+                "candidateLimit": 0,
+                "candidates": [],
+                "note": "Traçage profond temporairement désactivé pour isoler le ralentissement du lecteur."
+            } for uid, name in {
                 36526005: "Leonardo Sampaolesi",
                 36526523: "Hypothèse : Thomas Gualtieri (à confirmer)",
                 36533133: "Hypothèse : Massimiliano Moretto (à confirmer)",
                 2000303285: "Hypothèse : Simone Lezzi (très incertain)"
-            }
-            person_traces, restore_person_trace = capture_person_block_trace(deep_trace_targets)
-            try:
-                players = list(save.players())
-            finally:
-                restore_person_trace()
-            target_player_diagnostics = diagnose_target_players(players, database_nation_id)
-            deep_target_diagnostics = []
-            for target_uid, target_name in deep_trace_targets.items():
-                person_trace = person_traces[target_uid]
-                deep_target_diagnostics.append({
-                    "targetName": target_name,
-                    "targetUid": target_uid,
-                    "traceCaptured": bool(person_trace.get("captured")),
-                    "playerRecord": person_trace.get("playerRecord"),
-                    "searchWindow": person_trace.get("searchWindow"),
-                    "candidateCountCaptured": len(person_trace.get("candidates", [])),
-                    "candidateLimit": 100,
-                    "candidates": person_trace.get("candidates", []),
-                    "note": "Les noms précédés de « Hypothèse » sont des pistes fournies par l'utilisateur, pas des identités confirmées. Pour chaque candidat accepté, decodedFields contient les champs décodés par fmsave et nameIds les références aux pools de noms."
-                })
-            # Garder l'ancien champ pour compatibilité avec l'affichage existant.
+            }.items()]
             deep_target_diagnostic = deep_target_diagnostics[0]
             nation_player_counts = {}
             for player in players:
