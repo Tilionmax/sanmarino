@@ -118,6 +118,57 @@ def player_age(player):
         return None
 
 
+def diagnostic_value(value):
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, (list, tuple, set)):
+        return [diagnostic_value(item) for item in list(value)[:30]]
+    return str(value)
+
+
+def diagnose_target_players(players, database_nation_id):
+    targets = {
+        36526005: "Leonardo Sampaolesi",
+        2000305705: "Manuel Michelotti"
+    }
+    by_uid = {getattr(player, "uid", None): player for player in players}
+    output = []
+    fields = (
+        "uid", "unique_id", "name", "common_name", "full_name", "legal_name",
+        "first_name", "last_name", "age", "nation_id", "second_nation_ids",
+        "club_uid", "club_name"
+    )
+    for uid, expected_name in targets.items():
+        player = by_uid.get(uid)
+        if player is None:
+            output.append({
+                "expectedName": expected_name,
+                "requestedUid": uid,
+                "found": False,
+                "note": "Aucun joueur ne possède cet UID dans save.players()."
+            })
+            continue
+        raw = {field: diagnostic_value(getattr(player, field, None)) for field in fields}
+        raw["databaseNationId"] = database_nation_id(getattr(player, "nation_id", None))
+        raw["secondDatabaseNationIds"] = [
+            database_nation_id(value)
+            for value in (getattr(player, "second_nation_ids", None) or ())
+        ]
+        raw["resolvedName"] = player_name(player)
+        raw["objectType"] = type(player).__name__
+        raw["availableRelevantAttributes"] = [
+            name for name in dir(player)
+            if any(token in name.casefold() for token in ("name", "nation", "uid", "age"))
+        ]
+        output.append({
+            "expectedName": expected_name,
+            "requestedUid": uid,
+            "found": True,
+            "fields": raw
+        })
+    return output
+
+
 def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
     # Les identifiants uniques fournis par l'utilisateur sont la référence.
     # Les noms de clubs et la configuration Firebase ne servent plus à la détection.
@@ -144,6 +195,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 except (TypeError, ValueError):
                     return None
             players = list(save.players())
+            target_player_diagnostics = diagnose_target_players(players, database_nation_id)
             nation_player_counts = {}
             for player in players:
                 for local_nation_id in [player.nation_id, *(player.second_nation_ids or ())]:
@@ -483,6 +535,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 "clubAudit": club_audit_output,
                 "multiClubPlayers": multi_club_players,
                 "galesiDebug": galesi_debug,
+                "targetPlayerDiagnostics": target_player_diagnostics,
                 "excludedSammarinesePlayers": len([
                     uid for uid in player_by_uid
                     if database_nation_id(player_by_uid[uid].nation_id) == 792
