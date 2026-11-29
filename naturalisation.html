@@ -477,7 +477,7 @@ async function saveSeasonStats(result){
  for(const player of players){
   if(player.uid===null||player.uid===undefined)continue;
   playersByUid[String(player.uid)]={
-   uid:Number(player.uid),name:player.name||null,
+   uid:Number(player.uid),name:player.name||null,age:player.age??null,position:player.position||null,
    appearances:Number(player.currentSeasonAppearances)||0,
    clubs:Array.isArray(player.clubs)?player.clubs:[],
    currentClub:player.currentClub||null,
