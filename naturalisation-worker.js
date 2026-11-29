@@ -12,14 +12,14 @@ async function boot() {
   pyodide = await loadPyodide({indexURL:pyodideUrl});
   self.postMessage({type:"progress", message:"ÉTAPE 3/5 — Préparation du gestionnaire de paquets Python…"});
   await pyodide.loadPackage("micropip");
-  self.postMessage({type:"progress", message:"ÉTAPE 4/5 — Installation de fmsave 0.14.8 (cela peut prendre plusieurs minutes)…"});
-  await pyodide.runPythonAsync("import micropip; await micropip.install('fmsave==0.14.8')");
+  self.postMessage({type:"progress", message:"ÉTAPE 4/5 — Installation de fmsave 0.14.9 (cela peut prendre plusieurs minutes)…"});
+  await pyodide.runPythonAsync("import micropip; await micropip.install('fmsave==0.14.9')");
   self.postMessage({type:"progress", message:"ÉTAPE 5/5 — Chargement du module d’analyse de sauvegarde…"});
-  const readerResponse = await fetch("naturalisation-reader.py?v=naturalisation-reader-first-candidate-recovery-20261129", {cache:"no-store"});
+  const readerResponse = await fetch("naturalisation-reader.py?v=naturalisation-reader-general-recovery-fmsave-0149-20261129", {cache:"no-store"});
   if (!readerResponse.ok) throw new Error("Impossible de charger le lecteur de sauvegarde.");
   pyodide.FS.writeFile("/home/pyodide/naturalisation_reader.py", await readerResponse.text());
   await pyodide.runPythonAsync("import sys; sys.path.insert(0, '/home/pyodide'); import naturalisation_reader");
-  return {pyodide:pyodide.version, fmsave:"0.14.8"};
+  return {pyodide:pyodide.version, fmsave:"0.14.9"};
 }
 
 self.onmessage = async (event) => {
