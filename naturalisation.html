@@ -117,6 +117,8 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
    <h3>Diagnostic ciblé — Sampaolesi et Michelotti</h3>
    <p class="reader-note">Données brutes récupérées par le lecteur fmsave pour les deux UID signalés. Tu pourras copier le contenu et me le transmettre.</p>
    <pre id="targetPlayerDiagnosticData" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;background:#091625;border:1px solid var(--line);border-radius:10px;padding:14px;font:12px/1.5 ui-monospace,Consolas,monospace">Diagnostic en attente.</pre>
+   <p class="reader-note">Le fichier exporté contient uniquement les données du joueur ciblé, les limites de recherche et les extraits hexadécimaux des candidats. La sauvegarde complète n'est pas exportée.</p>
+   <button id="downloadTargetDiagnostic" type="button" disabled>⬇ Télécharger le diagnostic ciblé (.json)</button>
   </div>
 
   <div class="audit-block" id="multiClubAudit">
@@ -422,7 +424,7 @@ async function startSaveReader(file){
   setReaderStatus("ÉCHEC — Impossible de récupérer l’historique des joueurs dans Firebase : "+(error.message||String(error)), "failed");
  }
 }
-readerWorker=new Worker("./naturalisation-worker.js?v=linked-game-id-diagnostic-20261129", {type:"module"});
+readerWorker=new Worker("./naturalisation-worker.js?v=sampaolesi-raw-trace-20261129", {type:"module"});
 readerWorker.onmessage=(event)=>{
  const data=event.data||{};
  if(data.type==="progress"){
@@ -538,6 +540,19 @@ async function renderSaveResults(result){
   Array.isArray(result.targetPlayerDiagnostics)?result.targetPlayerDiagnostics:[],
   null,2
  );
+ const diagnosticButton=$("downloadTargetDiagnostic");
+ diagnosticButton.disabled=!result.deepTargetDiagnostic;
+ diagnosticButton.onclick=()=>{
+  if(!result.deepTargetDiagnostic)return;
+  const payload={saveName:result.saveName||null,gameDate:result.gameDate||null,
+   fmsaveVersion:result.fmsaveVersion||null,
+   targetPlayerDiagnostics:(result.targetPlayerDiagnostics||[]).filter(item=>item.requestedUid===36526005),
+   deepTargetDiagnostic:result.deepTargetDiagnostic};
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=url;link.download="diagnostic-leonardo-sampaolesi.json";
+  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
  $("saveSummary").innerHTML=[
   ["Date en jeu",result.gameDate||"Non disponible"],
   ["Saison de suivi",getTrackedSeason(result.gameDate)?.season||"Non enregistrée"],
