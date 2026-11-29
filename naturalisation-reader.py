@@ -797,6 +797,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 ]),
                 "excludedPlayerUids": sorted(excluded_sammarinese_uids | excluded_staff_uids),
                 "excludedRetiredStaffPlayers": len(excluded_staff_uids),
+                "retiredStaffAudit": retired_staff_audit,
                 "players": sorted(rows.values(), key=lambda p: (p["name"] or "").casefold()),
                 "warnings": messages
             }, ensure_ascii=False)
