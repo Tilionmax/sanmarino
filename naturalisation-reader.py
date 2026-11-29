@@ -305,11 +305,11 @@ def read_players_with_person_recovery(save):
                 if len(report["recovered"]) < 200:
                     report["recovered"].append({
                         "uid": int(uid),
-                    "name": name,
-                    "birthDate": birth,
-                    "nationIdLocal": recovered[8],
-                    "secondNationIdsLocal": list(recovered[9] or ()),
-                    "blockStart": int(selected_start),
+                        "name": name,
+                        "birthDate": birth,
+                        "nationIdLocal": recovered[8],
+                        "secondNationIdsLocal": list(recovered[9] or ()),
+                        "blockStart": int(selected_start),
                         "method": recovery_kind
                     })
                 else:
@@ -321,13 +321,13 @@ def read_players_with_person_recovery(save):
             if len(report["ambiguousUnresolved"]) < 200:
                 report["ambiguousUnresolved"].append({
                     "uid": int(uid),
-                "candidateCount": len(unique_candidates),
-                "candidates": [{
+                    "candidateCount": len(unique_candidates),
+                    "candidates": [{
                     "name": candidate[0],
                     "birthDate": candidate[6].isoformat() if candidate[6] else None,
                     "nationIdLocal": candidate[8],
                     "secondNationIdsLocal": list(candidate[9] or ()),
-                    "blockStart": block_start
+                        "blockStart": block_start
                     } for block_start, candidate in list(unique_candidates.items())[:10]]
                 })
             else:
