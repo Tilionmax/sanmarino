@@ -200,6 +200,143 @@ def diagnose_target_players(players, database_nation_id):
 
 
 
+
+# Identités vérifiées par le diagnostic approfondi du 29/11/2026.
+# Les correspondances exigent UID + nom + date de naissance + nationalités.
+_VERIFIED_PERSON_RECOVERIES = {
+    36526005: ("Leonardo Sampaolesi", "2011-05-16", 166, (150,)),
+    36526523: ("Thomas Gualtieri", "2011-11-01", 166, (150,)),
+    36533133: ("Massimiliano Moretto", "2011-09-14", 150, ()),
+    2000303285: ("Simone Iezzi", "2011-01-06", 166, (150,))
+}
+
+
+def read_players_with_person_recovery(save):
+    """Lit les joueurs une seule fois et récupère les blocs personnels de façon prudente.
+
+    Récupération générale : si le lecteur refuse un bloc ambigu, un candidat unique
+    peut être repris. Si plusieurs candidats sont valides, aucune attribution n'est
+    faite, sauf correspondance exacte avec une identité déjà vérifiée (UID, nom,
+    naissance et nationalités). Les méthodes originales sont toujours restaurées.
+    """
+    from fmsave.readers.players import PlayerDecoder
+    from fmsave.readers.persons import PersonBlockDecoder
+
+    original_decode_person = PlayerDecoder.decode_person
+    original_try_candidate = PersonBlockDecoder._try_candidate
+    capture = {"candidates": None}
+    report = {
+        "recoveredCount": 0,
+        "automaticUniqueCandidateCount": 0,
+        "verifiedIdentityMatchCount": 0,
+        "ambiguousUnresolvedCount": 0,
+        "recovered": [],
+        "ambiguousUnresolved": []
+    }
+
+    def traced_try_candidate(instance, game_db, birth_date_offset, window_end):
+        result = original_try_candidate(instance, game_db, birth_date_offset, window_end)
+        active = capture["candidates"]
+        if active is not None and result is not None:
+            block_start = instance.last_block_start
+            if block_start is not None:
+                active.append((result, int(block_start)))
+        return result
+
+    def recover_decode_person(instance, game_db, record_offset, record_window_end,
+                              closing_header, *, pindex, uid):
+        candidates = []
+        previous_capture = capture["candidates"]
+        capture["candidates"] = candidates
+        try:
+            person = original_decode_person(
+                instance, game_db, record_offset, record_window_end,
+                closing_header, pindex=pindex, uid=uid
+            )
+        finally:
+            capture["candidates"] = previous_capture
+
+        if person is not None:
+            return person
+
+        # Dédupliquer les candidats par position de bloc.
+        unique_candidates = {}
+        for candidate, block_start in candidates:
+            unique_candidates.setdefault(block_start, candidate)
+
+        expected = _VERIFIED_PERSON_RECOVERIES.get(uid)
+        selected_start = None
+        recovery_kind = None
+
+        if expected is not None:
+            expected_name, expected_birth, expected_nation, expected_second = expected
+            matches = []
+            for block_start, candidate in unique_candidates.items():
+                birth = candidate[6].isoformat() if candidate[6] else None
+                second = tuple(int(value) for value in (candidate[9] or ()))
+                if (
+                    candidate[0] == expected_name
+                    and birth == expected_birth
+                    and candidate[8] == expected_nation
+                    and second == expected_second
+                ):
+                    matches.append(block_start)
+            if len(matches) == 1:
+                selected_start = matches[0]
+                recovery_kind = "verified_identity"
+        elif len(unique_candidates) == 1:
+            selected_start = next(iter(unique_candidates))
+            recovery_kind = "unique_candidate"
+
+        if selected_start is not None:
+            # Re-décoder le bloc à son début exact afin de conserver les relations
+            # et compteurs internes du décodeur, au lieu de réutiliser un tuple provisoire.
+            recovered = instance.person_decoder.decode_at_start(game_db, selected_start)
+            if recovered is not None:
+                name = recovered[0]
+                birth = recovered[6].isoformat() if recovered[6] else None
+                report["recoveredCount"] += 1
+                if recovery_kind == "unique_candidate":
+                    report["automaticUniqueCandidateCount"] += 1
+                else:
+                    report["verifiedIdentityMatchCount"] += 1
+                report["recovered"].append({
+                    "uid": int(uid),
+                    "name": name,
+                    "birthDate": birth,
+                    "nationIdLocal": recovered[8],
+                    "secondNationIdsLocal": list(recovered[9] or ()),
+                    "blockStart": int(selected_start),
+                    "method": recovery_kind
+                })
+                return recovered
+
+        if unique_candidates:
+            report["ambiguousUnresolvedCount"] += 1
+            report["ambiguousUnresolved"].append({
+                "uid": int(uid),
+                "candidateCount": len(unique_candidates),
+                "candidates": [{
+                    "name": candidate[0],
+                    "birthDate": candidate[6].isoformat() if candidate[6] else None,
+                    "nationIdLocal": candidate[8],
+                    "secondNationIdsLocal": list(candidate[9] or ()),
+                    "blockStart": block_start
+                } for block_start, candidate in unique_candidates.items()]
+            })
+        return None
+
+    try:
+        PersonBlockDecoder._try_candidate = traced_try_candidate
+        PlayerDecoder.decode_person = recover_decode_person
+        players = list(save.players())
+    finally:
+        PlayerDecoder.decode_person = original_decode_person
+        PersonBlockDecoder._try_candidate = original_try_candidate
+
+    return players, report
+
+
 def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
     # Les identifiants uniques fournis par l'utilisateur sont la référence.
     # Les noms de clubs et la configuration Firebase ne servent plus à la détection.
@@ -227,7 +364,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     return None
             # Lecture standard sans instrumentation du décodeur : cette étape
             # doit rester identique au lecteur qui fonctionnait avant le traçage.
-            players = list(save.players())
+            players, person_recovery = read_players_with_person_recovery(save)
             target_player_diagnostics = diagnose_target_players(players, database_nation_id)
             deep_target_diagnostics = [{
                 "targetName": name,
@@ -586,6 +723,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 "multiClubPlayers": multi_club_players,
                 "galesiDebug": galesi_debug,
                 "targetPlayerDiagnostics": target_player_diagnostics,
+                "personRecovery": person_recovery,
                 "deepTargetDiagnostic": deep_target_diagnostic,
                 "deepTargetDiagnostics": deep_target_diagnostics,
                 "excludedSammarinesePlayers": len([
