@@ -672,6 +672,10 @@ async function renderSaveResults(result,timing={}){
    excludedPlayerUids:result.excludedPlayerUids||[],
    excludedRetiredStaffPlayers:Number(result.excludedRetiredStaffPlayers||0),
    retiredStaffAudit:result.retiredStaffAudit||null,
+   archivedHistoryRowsTotal:Number(result.archivedHistoryRowsTotal||0),
+   archivedHistoryTrackedPlayers:Number(result.archivedHistoryTrackedPlayers||0),
+   archivedHistoryReaderError:result.archivedHistoryReaderError||null,
+   archivedHistoryDiagnostic:result.archivedHistoryDiagnostic||[],
    warnings:result.warnings||[]
   };
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
