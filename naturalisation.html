@@ -599,6 +599,7 @@ async function saveSeasonStats(result){
   const saved=snapshot.data()||{};
   if(Number(saved.seasonStartYear)<2026)return;
   Object.entries(saved.players||{}).forEach(([uid,entry])=>{
+   if(excludedUids.has(String(uid)))return;
    totals[uid]=(totals[uid]||0)+(Number(entry.appearances)||0);
   });
  });
