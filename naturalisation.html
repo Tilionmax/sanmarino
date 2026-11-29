@@ -430,7 +430,7 @@ async function startSaveReader(file){
   setReaderStatus("ÉCHEC — Impossible de récupérer l’historique des joueurs dans Firebase : "+(error.message||String(error)), "failed");
  }
 }
-readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-deep-diagnostic-20261129", {type:"module"});
+readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-isolated-deep-20261129", {type:"module"});
 readerWorker.onmessage=(event)=>{
  const data=event.data||{};
  if(data.type==="progress"){
@@ -565,10 +565,52 @@ async function renderSaveResults(result){
   if(!selectedSaveFile)return;
   deepRunButton.disabled=true;
   $("downloadDeepTargetDiagnostic").disabled=true;
-  $("deepTargetDiagnosticData").textContent="Diagnostic approfondi en cours…";
-  $("deepDiagnosticStatus").textContent="Analyse indépendante des seuls blocs personnels des quatre UID…";
-  setReaderStatus("DIAGNOSTIC APPROFONDI EN COURS — La lecture normale est terminée ; seuls les quatre joueurs ciblés sont examinés.");
-  readerWorker.postMessage({type:"deep-diagnose",file:selectedSaveFile});
+  $("deepTargetDiagnosticData").textContent="Démarrage d'un moteur Python indépendant…";
+  $("deepDiagnosticStatus").textContent="Préparation d'un moteur isolé pour éviter de réutiliser la mémoire de l'analyse normale.";
+  setReaderStatus("DIAGNOSTIC APPROFONDI — Démarrage d'un moteur isolé, sans réutiliser la mémoire de la lecture normale.");
+  if(window.deepDiagnosticWorker){try{window.deepDiagnosticWorker.terminate();}catch{}}
+  const diagnosticWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-isolated-deep-20261129",{type:"module"});
+  window.deepDiagnosticWorker=diagnosticWorker;
+  let diagnosticStarted=false;
+  diagnosticWorker.onmessage=(event)=>{
+   const data=event.data||{};
+   if(data.type==="progress"){
+    $("deepDiagnosticStatus").textContent=data.message;
+    setReaderStatus("DIAGNOSTIC APPROFONDI — "+data.message);
+   }else if(data.type==="ready"){
+    if(!diagnosticStarted){
+     diagnosticStarted=true;
+     $("deepTargetDiagnosticData").textContent="Moteur isolé prêt. Lecture des quatre blocs personnels…";
+     diagnosticWorker.postMessage({type:"deep-diagnose",file:selectedSaveFile});
+    }
+   }else if(data.type==="deep-diagnostic-result"){
+    window.latestDeepTargetDiagnostic=data.data;
+    $("deepTargetDiagnosticData").textContent=JSON.stringify(data.data,null,2);
+    $("deepDiagnosticStatus").textContent="Diagnostic approfondi terminé. Tu peux télécharger le JSON et me le transmettre.";
+    $("downloadDeepTargetDiagnostic").disabled=false;
+    deepRunButton.disabled=false;
+    setReaderStatus("DIAGNOSTIC APPROFONDI TERMINÉ — Les quatre UID ont été examinés séparément.","good");
+    diagnosticWorker.terminate();
+    window.deepDiagnosticWorker=null;
+   }else if(data.type==="error"){
+    $("deepDiagnosticStatus").textContent="Échec du diagnostic : "+data.message;
+    $("deepTargetDiagnosticData").textContent=data.message;
+    deepRunButton.disabled=false;
+    setReaderStatus("ÉCHEC DU DIAGNOSTIC APPROFONDI — "+data.message,"failed");
+    diagnosticWorker.terminate();
+    window.deepDiagnosticWorker=null;
+   }
+  };
+  diagnosticWorker.onerror=(event)=>{
+   const message=event.message||"Erreur inconnue du moteur de diagnostic.";
+   $("deepDiagnosticStatus").textContent="Échec du diagnostic : "+message;
+   $("deepTargetDiagnosticData").textContent=message;
+   deepRunButton.disabled=false;
+   setReaderStatus("ÉCHEC DU DIAGNOSTIC APPROFONDI — "+message,"failed");
+   diagnosticWorker.terminate();
+   window.deepDiagnosticWorker=null;
+  };
+  diagnosticWorker.postMessage({type:"boot"});
  };
  $("downloadDeepTargetDiagnostic").onclick=()=>{
   if(!window.latestDeepTargetDiagnostic)return;
