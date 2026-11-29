@@ -233,6 +233,32 @@ def capture_person_block_trace(target_uid=36526005):
             result=original_candidate(self,game_db,birth_date_offset,window_end)
             item["accepted"]=result is not None
             item["validatedBlockStart"]=self.last_block_start if result is not None else None
+            if result is not None:
+                item["decodedFields"]={
+                    "name":result[0],
+                    "firstName":result[1],
+                    "lastName":result[2],
+                    "commonName":result[3],
+                    "fullName":result[4],
+                    "legalName":result[5],
+                    "birthDate":result[6].isoformat() if result[6] is not None else None,
+                    "age":result[7],
+                    "nationId":result[8],
+                    "secondNationIds":list(result[9] or ()),
+                    "homeGrownNationIds":list(result[10] or ()),
+                    "homeGrownClubUids":list(result[11] or ()),
+                    "homeGrownClubNames":list(result[12] or ())
+                }
+                if self.last_block_start is not None:
+                    from fmsave.readers import persons as persons_reader
+                    name_values=persons_reader._NAME_BLOCK_STRUCT.unpack_from(
+                        game_db,self.last_block_start+self.trait_bits_offset_from_block_start
+                    )
+                    item["nameIds"]={
+                        "firstNameId":name_values[1],
+                        "surnameId":name_values[3],
+                        "commonNameId":name_values[5]
+                    }
             return result
         except Exception as exc:
             item["error"]=type(exc).__name__+": "+str(exc);raise
@@ -285,7 +311,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 "searchWindow": person_trace.get("searchWindow"),
                 "candidateCountCaptured": len(person_trace.get("candidates", [])),
                 "candidateLimit": 100, "candidates": person_trace.get("candidates", []),
-                "note": "Extraits hexadecimaux locaux autour des candidats. fmsave ne fournit pas de motif détaillé pour chaque rejet : accepted=false signifie que sa validation interne a rejeté le candidat."
+                "note": "Pour chaque candidat accepté, decodedFields contient les champs décodés par fmsave et nameIds les références aux pools de noms. Les candidats rejetés ne possèdent pas de champs décodés."
             }
             nation_player_counts = {}
             for player in players:
