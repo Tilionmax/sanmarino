@@ -114,7 +114,7 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
    <div class="metric"><small>Durée totale</small><strong id="loadDuration">En attente</strong></div>
   </div>
   <div class="file-meta" style="margin-top:10px">
-   <div class="metric"><small>Préparation du moteur Python</small><strong id="timingBoot">En attente</strong></div>
+   <div class="metric"><small>Préparation du moteur Python</small><strong id="timingBoot">En attente</strong><small id="timingBootDetails">Détail des étapes en attente</small></div>
    <div class="metric"><small>Historique Firebase</small><strong id="timingHistory">En attente</strong></div>
    <div class="metric"><small>Analyse de la sauvegarde FM</small><strong id="timingAnalysis">En attente</strong></div>
    <div class="metric"><small>Enregistrement Firebase</small><strong id="timingSave">En attente</strong></div>
@@ -521,7 +521,15 @@ readerWorker.onmessage=(event)=>{
  }else if(data.type==="ready"){
   readerReady=true;
   readerBootTiming=data.bootTiming||null;
-  if(readerBootTiming)showPhaseTiming("timingBoot",readerBootTiming.totalMs);
+  if(readerBootTiming){
+   showPhaseTiming("timingBoot",readerBootTiming.totalMs);
+   $("timingBootDetails").textContent=[
+    "Pyodide "+formatElapsed(readerBootTiming.pyodideMs),
+    "micropip "+formatElapsed(readerBootTiming.micropipMs),
+    "fmsave "+formatElapsed(readerBootTiming.fmsaveInstallMs),
+    "module "+formatElapsed(readerBootTiming.readerImportMs)
+   ].join(" · ");
+  }
   setReaderStatus("LECTEUR PRÊT — Le moteur est chargé. Sélectionne ta sauvegarde pour lancer l’analyse.", "good");
   if(pendingRead){const file=pendingRead;pendingRead=null;startSaveReader(file);}
  }else if(data.type==="result"){
