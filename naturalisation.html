@@ -569,6 +569,7 @@ async function renderSaveResults(result){
   $("deepDiagnosticStatus").textContent="Préparation d'un moteur isolé pour éviter de réutiliser la mémoire de l'analyse normale.";
   setReaderStatus("DIAGNOSTIC APPROFONDI — Démarrage d'un moteur isolé, sans réutiliser la mémoire de la lecture normale.");
   if(window.deepDiagnosticWorker){try{window.deepDiagnosticWorker.terminate();}catch{}}
+  try{readerWorker.terminate();}catch{}
   const diagnosticWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-isolated-deep-20261129",{type:"module"});
   window.deepDiagnosticWorker=diagnosticWorker;
   let diagnosticStarted=false;
