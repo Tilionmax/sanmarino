@@ -26,7 +26,7 @@ async function boot() {
   bootTiming.fmsaveInstallMs = performance.now() - phaseStartedAt;
   phaseStartedAt = performance.now();
   self.postMessage({type:"progress", message:"ÉTAPE 5/5 — Chargement du module d’analyse de sauvegarde…"});
-  const readerResponse = await fetch("naturalisation-reader.py?v=naturalisation-reader-speedup-20261129", {cache:"no-store"});
+  const readerResponse = await fetch("naturalisation-reader.py?v=naturalisation-reader-phase-timing-20261129", {cache:"no-store"});
   if (!readerResponse.ok) throw new Error("Impossible de charger le lecteur de sauvegarde.");
   pyodide.FS.writeFile("/home/pyodide/naturalisation_reader.py", await readerResponse.text());
   await pyodide.runPythonAsync("import sys; sys.path.insert(0, '/home/pyodide'); import naturalisation_reader");
