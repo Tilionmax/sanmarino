@@ -438,17 +438,18 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     "inClubLists": getattr(record, "in_club_lists", None),
                     "hasContract": getattr(record, "has_contract", None)
                 }
+            target_game_unique_id = 43002859
             retired_staff_audit = {
-                "targetUid": 43002859,
+                "targetUniqueId": target_game_unique_id,
                 "staffDetectionError": staff_detection_error,
-                "staffByUid": [staff_audit_record(x) for x in staff_records if getattr(x, "uid", None) is not None and int(x.uid) == 43002859],
-                "playersByUid": [{
+                "staffByUniqueId": [staff_audit_record(x) for x in staff_records if getattr(x, "unique_id", None) is not None and int(x.unique_id) == target_game_unique_id],
+                "playersByUniqueId": [{
                     "uid": getattr(x, "uid", None),
                     "uniqueId": getattr(x, "unique_id", None),
                     "name": getattr(x, "name", None),
                     "clubUid": getattr(x, "club_uid", None),
                     "clubName": getattr(x, "club_name", None)
-                } for x in players if getattr(x, "uid", None) is not None and int(x.uid) == 43002859],
+                } for x in players if getattr(x, "unique_id", None) is not None and int(x.unique_id) == target_game_unique_id],
                 "staffByName": [staff_audit_record(x) for x in staff_records if norm(getattr(x, "name", None) or "") == norm("Alessandro Molinari")],
                 "playersByName": [{
                     "uid": getattr(x, "uid", None),
