@@ -583,7 +583,7 @@ async function saveSeasonStats(result){
  const snapshots=await getDocs(collection(db,"users",currentUser.uid,"data"));
  // Purger les exclusions des saisons antérieures pour qu'elles ne reviennent
  // ni dans l'historique ni dans les cumuls d'apparitions.
- for(const snapshot of snapshots){
+ for(const snapshot of snapshots.docs){
   if(!isNaturalisationSeasonSnapshot(snapshot))continue;
   const saved=snapshot.data()||{},cleanedPlayers={};
   let changed=false;
