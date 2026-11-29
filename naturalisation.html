@@ -119,6 +119,12 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
    <pre id="targetPlayerDiagnosticData" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;background:#091625;border:1px solid var(--line);border-radius:10px;padding:14px;font:12px/1.5 ui-monospace,Consolas,monospace">Diagnostic en attente.</pre>
    <p class="reader-note">Le fichier exporté contient uniquement les données du joueur ciblé, les limites de recherche et les extraits hexadécimaux des candidats. La sauvegarde complète n'est pas exportée.</p>
    <button id="downloadTargetDiagnostic" type="button" disabled>⬇ Télécharger le diagnostic ciblé (.json)</button>
+   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+    <button id="runDeepTargetDiagnostic" type="button" disabled>🔎 Lancer le diagnostic approfondi des 4 UID</button>
+    <button id="downloadDeepTargetDiagnostic" type="button" disabled>⬇ Télécharger le diagnostic approfondi (.json)</button>
+   </div>
+   <p id="deepDiagnosticStatus" class="reader-note" role="status">Le diagnostic approfondi est indépendant et ne se lance qu’à la demande.</p>
+   <pre id="deepTargetDiagnosticData" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;background:#091625;border:1px solid var(--line);border-radius:10px;padding:14px;font:12px/1.5 ui-monospace,Consolas,monospace">Diagnostic approfondi non lancé.</pre>
   </div>
 
   <div class="audit-block" id="multiClubAudit">
@@ -424,7 +430,7 @@ async function startSaveReader(file){
   setReaderStatus("ÉCHEC — Impossible de récupérer l’historique des joueurs dans Firebase : "+(error.message||String(error)), "failed");
  }
 }
-readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-trace-disabled-20261129", {type:"module"});
+readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-deep-diagnostic-20261129", {type:"module"});
 readerWorker.onmessage=(event)=>{
  const data=event.data||{};
  if(data.type==="progress"){
@@ -435,6 +441,12 @@ readerWorker.onmessage=(event)=>{
   if(pendingRead){const file=pendingRead;pendingRead=null;startSaveReader(file);}
  }else if(data.type==="result"){
   renderSaveResults(data.data);
+ }else if(data.type==="deep-diagnostic-result"){
+  window.latestDeepTargetDiagnostic=data.data;
+  $("deepTargetDiagnosticData").textContent=JSON.stringify(data.data,null,2);
+  $("deepDiagnosticStatus").textContent="Diagnostic approfondi terminé. Tu peux télécharger le JSON et me le transmettre.";
+  $("downloadDeepTargetDiagnostic").disabled=false;
+  setReaderStatus("DIAGNOSTIC APPROFONDI TERMINÉ — Les quatre UID ont été examinés séparément.","good");
  }else if(data.type==="error"){
   setReaderStatus("ÉCHEC — "+data.message, "failed");
  }
@@ -540,6 +552,23 @@ async function renderSaveResults(result){
   Array.isArray(result.targetPlayerDiagnostics)?result.targetPlayerDiagnostics:[],
   null,2
  );
+ const deepRunButton=$("runDeepTargetDiagnostic");
+ deepRunButton.disabled=!selectedSaveFile;
+ deepRunButton.onclick=()=>{
+  if(!selectedSaveFile)return;
+  $("downloadDeepTargetDiagnostic").disabled=true;
+  $("deepTargetDiagnosticData").textContent="Diagnostic approfondi en cours…";
+  $("deepDiagnosticStatus").textContent="Analyse indépendante des seuls blocs personnels des quatre UID…";
+  setReaderStatus("DIAGNOSTIC APPROFONDI EN COURS — La lecture normale est terminée ; seuls les quatre joueurs ciblés sont examinés.");
+  readerWorker.postMessage({type:"deep-diagnose",file:selectedSaveFile});
+ };
+ $("downloadDeepTargetDiagnostic").onclick=()=>{
+  if(!window.latestDeepTargetDiagnostic)return;
+  const blob=new Blob([JSON.stringify(window.latestDeepTargetDiagnostic,null,2)],{type:"application/json;charset=utf-8"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=url;link.download="diagnostic-approfondi-naturalisation.json";
+  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
  const diagnosticButton=$("downloadTargetDiagnostic");
  diagnosticButton.disabled=!result.deepTargetDiagnostic;
  diagnosticButton.onclick=()=>{
