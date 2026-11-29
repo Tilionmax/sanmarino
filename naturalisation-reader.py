@@ -151,6 +151,17 @@ def diagnose_target_players(players, database_nation_id):
             matches.append(("gameDatabaseUniqueId", game_uid_match))
         if save_uid_match is not None and save_uid_match is not game_uid_match:
             matches.append(("saveLocalUid", save_uid_match))
+        # Si l'UID demandé retrouve un joueur local, vérifier aussi si son
+        # unique_id possède un autre enregistrement Player dans la sauvegarde.
+        linked_unique_ids = {
+            getattr(player, "unique_id", None)
+            for _, player in matches
+            if getattr(player, "unique_id", None) is not None
+        }
+        for linked_id in linked_unique_ids:
+            linked_match = by_unique_id.get(linked_id)
+            if linked_match is not None and all(linked_match is not player for _, player in matches):
+                matches.append(("linkedGameDatabaseUniqueId", linked_match))
         if not matches:
             output.append({
                 "expectedName": expected_name,
