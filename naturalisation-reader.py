@@ -2,6 +2,7 @@ import json
 import unicodedata
 import warnings
 import sys
+import time
 import fmsave
 import fmsave._container as fmsave_container
 
@@ -346,6 +347,9 @@ def read_players_with_person_recovery(save):
 
 
 def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
+    analysis_started = time.perf_counter()
+    analysis_timings = {}
+    phase_started = analysis_started
     # Les identifiants uniques fournis par l'utilisateur sont la référence.
     # Les noms de clubs et la configuration Firebase ne servent plus à la détection.
     tracked_names = [club["name"] for club in TRACKED_CLUBS]
@@ -354,6 +358,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         save = fmsave.open(path)
+        analysis_timings["openSaveMs"] = round((time.perf_counter() - phase_started) * 1000)
+        phase_started = time.perf_counter()
         try:
             info = save.info
             # Les joueurs stockent un nation_id local à la sauvegarde.
@@ -363,6 +369,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 for nation in save.nations()
                 if nation.nation_id is not None and nation.database_id is not None
             }
+            analysis_timings["loadNationsMs"] = round((time.perf_counter() - phase_started) * 1000)
+            phase_started = time.perf_counter()
             def database_nation_id(local_id):
                 if local_id is None:
                     return None
@@ -373,6 +381,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             # Lecture standard sans instrumentation du décodeur : cette étape
             # doit rester identique au lecteur qui fonctionnait avant le traçage.
             players, person_recovery = read_players_with_person_recovery(save)
+            analysis_timings["decodePlayersMs"] = round((time.perf_counter() - phase_started) * 1000)
+            phase_started = time.perf_counter()
             target_player_diagnostics = diagnose_target_players(players, database_nation_id)
             deep_target_diagnostics = [{
                 "targetName": name,
@@ -408,6 +418,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
               if nation.nation_id is not None and nation.database_id is not None]
             nation_map.sort(key=lambda item: (item["databaseId"], item["localId"]))
             clubs = list(save.clubs())
+            analysis_timings["playerDiagnosticsAndClubsMs"] = round((time.perf_counter() - phase_started) * 1000)
+            phase_started = time.perf_counter()
             player_by_uid = {p.uid: p for p in players}
             club_by_uid = {c.uid: c for c in clubs}
             # staff() ne contient que les personnes ayant un poste dans un club.
@@ -513,6 +525,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             current_clubs = {}
             kind_counts = {}
             current_stats = list(save.player_season_stats())
+            analysis_timings["loadSeasonStatsMs"] = round((time.perf_counter() - phase_started) * 1000)
+            phase_started = time.perf_counter()
             for row in current_stats:
                 kind = getattr(row.kind, "name", str(row.kind)).casefold().rsplit(".", 1)[-1]
                 kind_counts[kind] = kind_counts.get(kind, 0) + 1
@@ -694,7 +708,10 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 if issubclass(warning.category, fmsave.ReaderCheckWarning):
                     messages.append(str(warning.message))
 
+            analysis_timings["buildTrackedPlayersMs"] = round((time.perf_counter() - phase_started) * 1000)
+            analysis_timings["totalPythonMs"] = round((time.perf_counter() - analysis_started) * 1000)
             return json.dumps({
+                "analysisTimings": analysis_timings,
                 "game": info.game,
                 "build": info.build,
                 "knownBuild": info.known_build,
