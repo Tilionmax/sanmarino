@@ -127,7 +127,7 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
    <p class="reader-note">Joueurs suivis ayant moins de 100 matchs officiels cumulés depuis le début du suivi.</p>
    <div class="table-wrap">
     <table>
-     <thead><tr><th class="sort-header" data-sort="player" tabindex="0" role="button">Joueur / UID ↕</th><th class="sort-header" data-sort="club" tabindex="0" role="button">Club actuel ↕</th><th class="sort-header" data-sort="nationality" tabindex="0" role="button">Nationalités ↕</th><th class="sort-header" data-sort="current" tabindex="0" role="button">Matchs saison en cours ↕</th><th class="sort-header" data-sort="total" tabindex="0" role="button">Cumul depuis 2026/2027 ↕</th></tr></thead>
+     <thead><tr><th class="sort-header" data-sort="player" tabindex="0" role="button">Joueur / UID ↕</th><th class="sort-header" data-sort="age" tabindex="0" role="button">Âge ↕</th><th class="sort-header" data-sort="position" tabindex="0" role="button">Poste ↕</th><th class="sort-header" data-sort="club" tabindex="0" role="button">Club actuel ↕</th><th class="sort-header" data-sort="nationality" tabindex="0" role="button">Nationalités ↕</th><th class="sort-header" data-sort="current" tabindex="0" role="button">Matchs saison en cours ↕</th><th class="sort-header" data-sort="total" tabindex="0" role="button">Cumul depuis 2026/2027 ↕</th></tr></thead>
      <tbody id="playerRows"></tbody>
     </table>
    </div>
@@ -137,7 +137,7 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
    <p class="reader-note">Joueurs ayant atteint au moins 100 matchs officiels cumulés. Ils restent affichés ici pour que tu puisses les repérer et modifier leur nationalité dans l’éditeur.</p>
    <div class="table-wrap">
     <table>
-     <thead><tr><th class="sort-header" data-sort="player" tabindex="0" role="button">Joueur / UID ↕</th><th class="sort-header" data-sort="club" tabindex="0" role="button">Club actuel ↕</th><th class="sort-header" data-sort="nationality" tabindex="0" role="button">Nationalités ↕</th><th class="sort-header" data-sort="current" tabindex="0" role="button">Matchs saison en cours ↕</th><th class="sort-header" data-sort="total" tabindex="0" role="button">Cumul depuis 2026/2027 ↕</th></tr></thead>
+     <thead><tr><th class="sort-header" data-sort="player" tabindex="0" role="button">Joueur / UID ↕</th><th class="sort-header" data-sort="age" tabindex="0" role="button">Âge ↕</th><th class="sort-header" data-sort="position" tabindex="0" role="button">Poste ↕</th><th class="sort-header" data-sort="club" tabindex="0" role="button">Club actuel ↕</th><th class="sort-header" data-sort="nationality" tabindex="0" role="button">Nationalités ↕</th><th class="sort-header" data-sort="current" tabindex="0" role="button">Matchs saison en cours ↕</th><th class="sort-header" data-sort="total" tabindex="0" role="button">Cumul depuis 2026/2027 ↕</th></tr></thead>
      <tbody id="eligiblePlayerRows"></tbody>
     </table>
    </div>
@@ -540,7 +540,7 @@ async function renderSaveResults(result){
  $("multiClubRows").innerHTML=multiClub.length?multiClub.map(player=>'<div class="audit-multi"><strong>'+escapeHtml(player.name||"Joueur inconnu")+'</strong> <span class="pill">UID '+escapeHtml(String(player.uid))+'</span><small>'+player.clubs.map(club=>escapeHtml(club.name)+': '+Number(club.appearances||0)+' match(s)').join(" · ")+' — Total : '+Number(player.totalAppearances||0)+' match(s)</small></div>').join(""):'<p class="reader-note">Aucun joueur détecté dans plusieurs clubs suivis pour cette saison.</p>';
  let sortKey=null,sortDirection=1;
  const sortHeaders=[...document.querySelectorAll("th[data-sort]")];
- const sortLabels={player:"Joueur / UID",club:"Club actuel",nationality:"Nationalités",current:"Matchs saison en cours",total:"Cumul depuis 2026/2027"};
+ const sortLabels={player:"Joueur / UID",age:"Âge",position:"Poste",club:"Club actuel",nationality:"Nationalités",current:"Matchs saison en cours",total:"Cumul depuis 2026/2027"};
  const updateSortHeaders=()=>{
   sortHeaders.forEach(header=>{
    const key=header.dataset.sort,base=sortLabels[key]||key;
@@ -562,15 +562,15 @@ async function renderSaveResults(result){
  const renderPlayerRows=()=>{
   const query=($("playerSearch").value||"").trim().toLocaleLowerCase("fr");
   const filtered=players.filter(player=>{
-   const searchable=[player.name,player.uid,player.currentClub,...(player.clubs||[])].join(" ").toLocaleLowerCase("fr");
+   const searchable=[player.name,player.uid,player.age,player.position,player.currentClub,...(player.clubs||[])].join(" ").toLocaleLowerCase("fr");
    return searchable.includes(query);
   });
   if(sortKey){
    filtered.sort((a,b)=>{
     let av,bv;
-    if(sortKey==="current"||sortKey==="total"){
-     av=Number(sortKey==="current"?a.currentSeasonAppearances||0:a.totalOfficialAppearances||0);
-     bv=Number(sortKey==="current"?b.currentSeasonAppearances||0:b.totalOfficialAppearances||0);
+    if(sortKey==="current"||sortKey==="total"||sortKey==="age"){
+     av=Number(sortKey==="current"?a.currentSeasonAppearances||0:sortKey==="age"?a.age||0:a.totalOfficialAppearances||0);
+     bv=Number(sortKey==="current"?b.currentSeasonAppearances||0:sortKey==="age"?b.age||0:b.totalOfficialAppearances||0);
      return (av-bv)*sortDirection;
     }
     if(sortKey==="player"){av=String(a.name||"")+" "+String(a.uid||"");bv=String(b.name||"")+" "+String(b.uid||"");}
@@ -589,9 +589,9 @@ async function renderSaveResults(result){
   const rowHtml=player=>{
    const nationality=[formatNationality(player.databaseNationId),...(player.secondDatabaseNationIds||[]).map(formatNationality)].join(" / ");
    const current=Number(player.currentSeasonAppearances||0),total=Number(player.totalOfficialAppearances||0);
-   return '<tr><td><strong>'+escapeHtml(player.name||"Nom non lu")+'</strong><br><span class="pill">UID '+escapeHtml(String(player.uid))+'</span></td><td>'+escapeHtml(player.currentClub||"—")+'</td><td>'+escapeHtml(nationality)+'</td><td class="num">'+current.toLocaleString("fr-FR")+'</td><td class="num"><strong>'+total.toLocaleString("fr-FR")+' / 100</strong></td></tr>';
+   return '<tr><td><strong>'+escapeHtml(player.name||"Nom non lu")+'</strong><br><span class="pill">UID '+escapeHtml(String(player.uid))+'</span></td><td class="num">'+(player.age==null?"—":escapeHtml(String(player.age)))+'</td><td>'+escapeHtml(player.position||"—")+'</td><td>'+escapeHtml(player.currentClub||"—")+'</td><td>'+escapeHtml(nationality)+'</td><td class="num">'+current.toLocaleString("fr-FR")+'</td><td class="num"><strong>'+total.toLocaleString("fr-FR")+' / 100</strong></td></tr>';
   };
-  $("playerRows").innerHTML=inProgress.map(rowHtml).join("")||'<tr><td colspan="5">'+(query?"Aucun joueur en cours ne correspond à cette recherche.":"Aucun joueur en cours de naturalisation.")+'</td></tr>';
+  $("playerRows").innerHTML=inProgress.map(rowHtml).join("")||'<tr><td colspan="7">'+(query?"Aucun joueur en cours ne correspond à cette recherche.":"Aucun joueur en cours de naturalisation.")+'</td></tr>';
   $("eligiblePlayerRows").innerHTML=toNaturalise.map(rowHtml).join("")||'<tr><td colspan="5">'+(query?"Aucun joueur à naturaliser ne correspond à cette recherche.":"Aucun joueur n’a encore atteint les 100 matchs officiels.")+'</td></tr>';
  };
  $("playerSearch").value="";
