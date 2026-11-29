@@ -130,9 +130,9 @@ def diagnose_target_players(players, database_nation_id):
     targets = {
         36526005: "Leonardo Sampaolesi",
         2000305705: "Manuel Michelotti",
-        2000303285: "Joueur Nom non lu — UID 2000303285",
-        36533133: "Joueur Nom non lu — UID 36533133",
-        36526523: "Joueur Nom non lu — UID 36526523"
+        2000303285: "Simone Iezzi",
+        36533133: "Massimiliano Moretto",
+        36526523: "Thomas Gualtieri"
     }
     by_uid = {getattr(player, "uid", None): player for player in players}
     by_unique_id = {
@@ -231,7 +231,9 @@ def read_players_with_person_recovery(save):
         "verifiedIdentityMatchCount": 0,
         "ambiguousUnresolvedCount": 0,
         "recovered": [],
-        "ambiguousUnresolved": []
+        "recoveredEntriesTruncated": 0,
+        "ambiguousUnresolved": [],
+        "ambiguousEntriesTruncated": 0
     }
 
     def traced_try_candidate(instance, game_db, birth_date_offset, window_end):
@@ -300,21 +302,25 @@ def read_players_with_person_recovery(save):
                     report["automaticUniqueCandidateCount"] += 1
                 else:
                     report["verifiedIdentityMatchCount"] += 1
-                report["recovered"].append({
-                    "uid": int(uid),
+                if len(report["recovered"]) < 200:
+                    report["recovered"].append({
+                        "uid": int(uid),
                     "name": name,
                     "birthDate": birth,
                     "nationIdLocal": recovered[8],
                     "secondNationIdsLocal": list(recovered[9] or ()),
                     "blockStart": int(selected_start),
-                    "method": recovery_kind
-                })
+                        "method": recovery_kind
+                    })
+                else:
+                    report["recoveredEntriesTruncated"] += 1
                 return recovered
 
         if unique_candidates:
             report["ambiguousUnresolvedCount"] += 1
-            report["ambiguousUnresolved"].append({
-                "uid": int(uid),
+            if len(report["ambiguousUnresolved"]) < 200:
+                report["ambiguousUnresolved"].append({
+                    "uid": int(uid),
                 "candidateCount": len(unique_candidates),
                 "candidates": [{
                     "name": candidate[0],
@@ -322,8 +328,10 @@ def read_players_with_person_recovery(save):
                     "nationIdLocal": candidate[8],
                     "secondNationIdsLocal": list(candidate[9] or ()),
                     "blockStart": block_start
-                } for block_start, candidate in unique_candidates.items()]
-            })
+                    } for block_start, candidate in list(unique_candidates.items())[:10]]
+                })
+            else:
+                report["ambiguousEntriesTruncated"] += 1
         return None
 
     try:
@@ -378,9 +386,9 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 "note": "Traçage profond temporairement désactivé pour isoler le ralentissement du lecteur."
             } for uid, name in {
                 36526005: "Leonardo Sampaolesi",
-                36526523: "Hypothèse : Thomas Gualtieri (à confirmer)",
-                36533133: "Hypothèse : Massimiliano Moretto (à confirmer)",
-                2000303285: "Hypothèse : Simone Lezzi (très incertain)"
+                36526523: "Thomas Gualtieri",
+                36533133: "Massimiliano Moretto",
+                2000303285: "Simone Iezzi"
             }.items()]
             deep_target_diagnostic = deep_target_diagnostics[0]
             nation_player_counts = {}
