@@ -65,10 +65,15 @@ def appearances(row):
 def player_name(player):
     if player is None:
         return None
+    # Certains champs name peuvent contenir un texte de remplacement plutôt
+    # que le vrai nom. Dans ce cas, continuer à chercher dans les autres champs.
+    placeholders = {"nom non lu", "unknown", "unknown name", "unreadable"}
     for field in ("name", "common_name", "full_name", "legal_name"):
         value = getattr(player, field, None)
         if value and str(value).strip():
-            return str(value).strip()
+            candidate = str(value).strip()
+            if norm(candidate) not in placeholders:
+                return candidate
     parts = [
         str(getattr(player, field, "") or "").strip()
         for field in ("first_name", "last_name")
