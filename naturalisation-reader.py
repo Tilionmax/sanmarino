@@ -201,7 +201,7 @@ def capture_person_block_trace(target_uid=36526005):
     """Trace uniquement la fenêtre du bloc personnel d'un joueur ciblé."""
     from fmsave.readers.players import PlayerDecoder
     from fmsave.readers.persons import PersonBlockDecoder
-    state={"targetUid":target_uid,"active":False,"captured":False,"candidates":[]}
+    state={"targetUid":target_uid,"active":False,"captured":False,"candidates":[],"decodedResults":[]}
     original_player=PlayerDecoder.decode_person
     original_decode=PersonBlockDecoder.decode
     original_candidate=PersonBlockDecoder._try_candidate
@@ -223,7 +223,20 @@ def capture_person_block_trace(target_uid=36526005):
               "zeroOffsetFromBirth":self.zero_offset_from_birth,"markerNeedleHex":self.marker_needle.hex(),
               "personalityHighest":self.personality_highest,"legalNameLengthMin":self.legal_name_length_min,
               "legalNameLengthMax":self.legal_name_length_max}
-        return original_decode(self,game_db,window_start,window_end,personality_floor)
+        if state["active"]:
+            state["decodedResults"]=[]
+        decoded=original_decode(self,game_db,window_start,window_end,personality_floor)
+        if state["active"] and decoded is None:
+            # La fenêtre peut contenir plusieurs personnes valides. Si une seule
+            # correspond au nom attendu, retenir ce bloc plutôt que de perdre
+            # toutes les données personnelles du joueur ciblé.
+            matches=[
+                candidate for candidate in state["decodedResults"]
+                if candidate and norm(candidate[0])==norm("Leonardo Sampaolesi")
+            ]
+            if len(matches)==1:
+                return matches[0]
+        return decoded
     def traced_candidate(self,game_db,birth_date_offset,window_end):
         if not state["active"] or len(state["candidates"])>=100:
             return original_candidate(self,game_db,birth_date_offset,window_end)
@@ -233,6 +246,8 @@ def capture_person_block_trace(target_uid=36526005):
             result=original_candidate(self,game_db,birth_date_offset,window_end)
             item["accepted"]=result is not None
             item["validatedBlockStart"]=self.last_block_start if result is not None else None
+            if result is not None:
+                state["decodedResults"].append(result)
             if result is not None:
                 item["decodedFields"]={
                     "name":result[0],
