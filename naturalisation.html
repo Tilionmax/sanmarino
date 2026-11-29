@@ -116,7 +116,7 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
   <div class="file-meta" style="margin-top:10px">
    <div class="metric"><small>Préparation du moteur Python</small><strong id="timingBoot">En attente</strong><small id="timingBootDetails">Détail des étapes en attente</small></div>
    <div class="metric"><small>Historique Firebase</small><strong id="timingHistory">En attente</strong></div>
-   <div class="metric"><small>Analyse de la sauvegarde FM</small><strong id="timingAnalysis">En attente</strong></div>
+   <div class="metric"><small>Analyse de la sauvegarde FM</small><strong id="timingAnalysis">En attente</strong><small id="timingAnalysisDetails">Détail des étapes en attente</small></div>
    <div class="metric"><small>Enregistrement Firebase</small><strong id="timingSave">En attente</strong></div>
   </div>
  </section>
@@ -646,6 +646,10 @@ async function saveSeasonStats(result){
 async function renderSaveResults(result,timing={}){
  const players=Array.isArray(result.players)?result.players:[];
  if(Number.isFinite(timing.analysisMs))showPhaseTiming("timingAnalysis",timing.analysisMs);
+ if(result.analysisTimings){
+  const labels={openSaveMs:"Ouverture",loadNationsMs:"Chargement des nations",decodePlayersMs:"Décodage des joueurs",playerDiagnosticsAndClubsMs:"Diagnostics et clubs",loadSeasonStatsMs:"Chargement des statistiques",buildTrackedPlayersMs:"Traitement des joueurs suivis",totalPythonMs:"Total Python"};
+  $("timingAnalysisDetails").textContent=Object.entries(labels).filter(([key])=>Number.isFinite(result.analysisTimings[key])).map(([key,label])=>label+": "+(result.analysisTimings[key]/1000).toFixed(2)+" s").join(" · ");
+ }
  if(Number.isFinite(timing.historyMs))showPhaseTiming("timingHistory",timing.historyMs);
  let saveResult=null,saveError=null;
  const saveStartedAt=performance.now();
