@@ -657,13 +657,15 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     continue
                 # Un joueur déjà suivi ne reste dans la liste que s'il évolue
                 # dans l'un des 17 clubs, ou s'il est actuellement sans club.
-                # Un passage dans un autre club (ou des apparitions officielles
-                # avec un club non suivi pendant la saison) efface tout son historique.
+                # S'il a disparu de la base des joueurs ou rejoint un autre club,
+                # retirer aussi une éventuelle ligne créée depuis ses anciennes stats.
                 if player is None:
                     reset_player_history_uids.add(key)
+                    rows.pop(key, None)
                     continue
                 if player.club_uid is not None and player.club_uid not in tracked_club_uids:
                     reset_player_history_uids.add(key)
+                    rows.pop(key, None)
                     continue
                 if key not in rows:
                     rows[key] = {
