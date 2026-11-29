@@ -446,8 +446,11 @@ readerWorker.onmessage=(event)=>{
   $("deepTargetDiagnosticData").textContent=JSON.stringify(data.data,null,2);
   $("deepDiagnosticStatus").textContent="Diagnostic approfondi terminé. Tu peux télécharger le JSON et me le transmettre.";
   $("downloadDeepTargetDiagnostic").disabled=false;
+  $("runDeepTargetDiagnostic").disabled=false;
   setReaderStatus("DIAGNOSTIC APPROFONDI TERMINÉ — Les quatre UID ont été examinés séparément.","good");
  }else if(data.type==="error"){
+  $("runDeepTargetDiagnostic").disabled=false;
+  $("deepDiagnosticStatus").textContent="Échec du diagnostic : "+data.message;
   setReaderStatus("ÉCHEC — "+data.message, "failed");
  }
 };
@@ -560,6 +563,7 @@ async function renderSaveResults(result){
  deepRunButton.disabled=!selectedSaveFile;
  deepRunButton.onclick=()=>{
   if(!selectedSaveFile)return;
+  deepRunButton.disabled=true;
   $("downloadDeepTargetDiagnostic").disabled=true;
   $("deepTargetDiagnosticData").textContent="Diagnostic approfondi en cours…";
   $("deepDiagnosticStatus").textContent="Analyse indépendante des seuls blocs personnels des quatre UID…";
