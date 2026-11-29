@@ -124,7 +124,7 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
  <section class="card" id="playerResults" hidden>
   <h2>Résultat de l’analyse de la sauvegarde</h2>
   <div id="saveSummary" class="file-meta"></div>
-  <div class="toolbar" style="margin-top:12px;margin-bottom:0"><button id="downloadRecoveryReport" type="button" disabled>Télécharger le rapport de récupération normal (JSON)</button></div>
+  <div class="toolbar" style="margin-top:12px;margin-bottom:0"><button id="downloadRecoveryReport" type="button" disabled>Télécharger le rapport d'analyse (JSON)</button></div>
 
   <div class="audit-block" id="multiClubAudit">
    <h3>Joueurs ayant évolué dans plusieurs clubs saint-marinais au cours d’une même saison</h3>
@@ -680,7 +680,7 @@ async function renderSaveResults(result,timing={}){
   };
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
   const url=URL.createObjectURL(blob),link=document.createElement("a");
-  link.href=url;link.download="rapport-recuperation-normale-naturalisation.json";
+  link.href=url;link.download="rapport-analyse-naturalisation.json";
   document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  $("saveSummary").innerHTML=[
