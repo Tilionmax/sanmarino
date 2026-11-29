@@ -167,7 +167,7 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
-import { getFirestore, doc, getDoc, getDocs, collection, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { getFirestore, doc, getDoc, getDocs, collection, setDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
 const firebaseConfig={apiKey:"AIzaSyDTqkbaLNKvd-Tk6shLosKtVQGyX_H_A-E",authDomain:"san-marino-af270.firebaseapp.com",projectId:"san-marino-af270",storageBucket:"san-marino-af270.firebasestorage.app",messagingSenderId:"1021748198186",appId:"1:1021748198186:web:1864b27053e8f1ba29fc53"};
 const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app),$=id=>document.getElementById(id);
@@ -394,20 +394,67 @@ let readerWorker=null,readerReady=false,pendingRead=null;
 
 function formatSize(bytes){if(bytes<1024)return bytes+" octets";if(bytes<1024*1024)return (bytes/1024).toFixed(1)+" Ko";if(bytes<1024*1024*1024)return (bytes/1024/1024).toFixed(1)+" Mo";return (bytes/1024/1024/1024).toFixed(2)+" Go";}
 function setReaderStatus(message,state="loading"){const el=$("readerProgress");el.textContent=message;el.classList.remove("loading","failed","good");if(state)el.classList.add(state);}
+const EXCLUSION_CHUNK_PREFIX="naturalisation-exclusions-";
+const EXCLUSION_CHUNK_SIZE=4000;
+function isNaturalisationSeasonSnapshot(snapshot){
+ return /^naturalisation-\\d{4}-\\d{4}$/.test(snapshot.id);
+}
+async function loadExcludedPlayerUids(){
+ if(!currentUser)return new Set();
+ const snapshots=await getDocs(collection(db,"users",currentUser.uid,"data"));
+ const excluded=new Set();
+ snapshots.forEach(snapshot=>{
+  if(snapshot.id==="naturalisation-exclusions"||snapshot.id.startsWith(EXCLUSION_CHUNK_PREFIX)){
+   const data=snapshot.data()||{};
+   if(Array.isArray(data.uids))data.uids.forEach(uid=>excluded.add(String(uid)));
+  }
+ });
+ return excluded;
+}
+async function saveExcludedPlayerUids(excludedUids){
+ const values=[...excludedUids].map(String);
+ const dataCollection=collection(db,"users",currentUser.uid,"data");
+ const snapshots=await getDocs(dataCollection);
+ const existingChunks=snapshots.docs.filter(snapshot=>snapshot.id.startsWith(EXCLUSION_CHUNK_PREFIX));
+ const chunkCount=Math.ceil(values.length/EXCLUSION_CHUNK_SIZE);
+ for(let index=0;index<chunkCount;index++){
+  const chunk=values.slice(index*EXCLUSION_CHUNK_SIZE,(index+1)*EXCLUSION_CHUNK_SIZE);
+  const chunkId=EXCLUSION_CHUNK_PREFIX+String(index).padStart(4,"0");
+  await setDoc(doc(db,"users",currentUser.uid,"data",chunkId),{
+   uids:chunk,chunkIndex:index,updatedAt:serverTimestamp()
+  });
+ }
+ for(const snapshot of existingChunks){
+  const match=snapshot.id.match(/^(?:naturalisation-exclusions-)(\\d{4})$/);
+  if(match&&Number(match[1])>=chunkCount){
+   await deleteDoc(doc(db,"users",currentUser.uid,"data",snapshot.id));
+  }
+ }
+ // Conserve l'ancien document pour compatibilité, mais vide sa liste :
+ // les UID sont désormais répartis dans des documents de taille maîtrisée.
+ await setDoc(doc(db,"users",currentUser.uid,"data","naturalisation-exclusions"),{
+  uids:[],storage:"chunked",chunkCount,uidCount:values.length,updatedAt:serverTimestamp()
+ });
+}
 async function loadTrackedPlayerHistory(){
  if(!currentUser)return {};
  const snapshots=await getDocs(collection(db,"users",currentUser.uid,"data"));
- const exclusionsSnapshot=await getDoc(doc(db,"users",currentUser.uid,"data","naturalisation-exclusions"));
- const excludedUids=exclusionsSnapshot.exists()&&Array.isArray(exclusionsSnapshot.data().uids)?exclusionsSnapshot.data().uids.map(String):[];
- const trackedSet=new Set(trackedClubNames.map(name=>String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
- const history={_excludedSammarineseUids:excludedUids,_excludedStaffUids:excludedUids};
- const excludedSet=new Set(excludedUids);
+ const excludedUids=new Set();
  snapshots.forEach(snapshot=>{
-  if(!snapshot.id.startsWith("naturalisation-")||snapshot.id==="naturalisation-exclusions")return;
+  if(snapshot.id==="naturalisation-exclusions"||snapshot.id.startsWith(EXCLUSION_CHUNK_PREFIX)){
+   const data=snapshot.data()||{};
+   if(Array.isArray(data.uids))data.uids.forEach(uid=>excludedUids.add(String(uid)));
+  }
+ });
+ const trackedSet=new Set(trackedClubNames.map(name=>String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
+ const excludedList=[...excludedUids];
+ const history={_excludedSammarineseUids:excludedList,_excludedStaffUids:excludedList};
+ snapshots.forEach(snapshot=>{
+  if(!isNaturalisationSeasonSnapshot(snapshot))return;
   const saved=snapshot.data()||{};
   if(Number(saved.seasonStartYear)<2026)return;
   Object.entries(saved.players||{}).forEach(([uid,entry])=>{
-   if(excludedSet.has(String(uid)))return;
+   if(excludedUids.has(String(uid)))return;
    const clubs=Array.isArray(entry.clubs)?entry.clubs:[];
    const wasTracked=clubs.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
    if(!wasTracked)return;
@@ -434,7 +481,7 @@ async function startSaveReader(file){
   setReaderStatus("ÉCHEC — Impossible de récupérer l’historique des joueurs dans Firebase : "+(error.message||String(error)), "failed");
  }
 }
-readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-retired-staff-fmsave-0149-20261129", {type:"module"});
+readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-exclusion-chunks-fmsave-0149-20261129", {type:"module"});
 readerWorker.onmessage=(event)=>{
  const data=event.data||{};
  if(data.type==="progress"){
@@ -517,9 +564,7 @@ async function saveSeasonStats(result){
  const previousSeason=await getDoc(seasonRef);
  const trackedSet=new Set(trackedClubNames.map(name=>String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
  const previousPlayers=previousSeason.exists()?(previousSeason.data().players||{}):{};
- const exclusionsRef=doc(db,"users",currentUser.uid,"data","naturalisation-exclusions");
- const previousExclusions=await getDoc(exclusionsRef);
- const excludedUids=new Set(previousExclusions.exists()&&Array.isArray(previousExclusions.data().uids)?previousExclusions.data().uids.map(String):[]);
+ const excludedUids=await loadExcludedPlayerUids();
  (result.excludedPlayerUids||[]).forEach(uid=>excludedUids.add(String(uid)));
  const mergedPlayers={};
  Object.entries(previousPlayers).forEach(([uid,entry])=>{
@@ -530,7 +575,7 @@ async function saveSeasonStats(result){
   }
  });
  Object.assign(mergedPlayers,playersByUid);
- await setDoc(exclusionsRef,{uids:[...excludedUids],updatedAt:serverTimestamp()});
+ await saveExcludedPlayerUids(excludedUids);
  await setDoc(seasonRef,{
   season:season.season,seasonStartYear:season.startYear,gameDate:result.gameDate,
   players:mergedPlayers,updatedAt:serverTimestamp()
@@ -539,7 +584,7 @@ async function saveSeasonStats(result){
  // Purger les exclusions des saisons antérieures pour qu'elles ne reviennent
  // ni dans l'historique ni dans les cumuls d'apparitions.
  for(const snapshot of snapshots){
-  if(!snapshot.id.startsWith("naturalisation-")||snapshot.id==="naturalisation-exclusions")continue;
+  if(!isNaturalisationSeasonSnapshot(snapshot))continue;
   const saved=snapshot.data()||{},cleanedPlayers={};
   let changed=false;
   Object.entries(saved.players||{}).forEach(([uid,entry])=>{
@@ -550,7 +595,7 @@ async function saveSeasonStats(result){
  }
  const totals={};
  snapshots.forEach(snapshot=>{
-  if(!snapshot.id.startsWith("naturalisation-"))return;
+  if(!isNaturalisationSeasonSnapshot(snapshot))return;
   const saved=snapshot.data()||{};
   if(Number(saved.seasonStartYear)<2026)return;
   Object.entries(saved.players||{}).forEach(([uid,entry])=>{
