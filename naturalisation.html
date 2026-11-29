@@ -430,7 +430,7 @@ async function startSaveReader(file){
   setReaderStatus("ÉCHEC — Impossible de récupérer l’historique des joueurs dans Firebase : "+(error.message||String(error)), "failed");
  }
 }
-readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-isolated-deep-20261129", {type:"module"});
+readerWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-general-recovery-fmsave-0149-20261129", {type:"module"});
 readerWorker.onmessage=(event)=>{
  const data=event.data||{};
  if(data.type==="progress"){
@@ -570,7 +570,7 @@ async function renderSaveResults(result){
   setReaderStatus("DIAGNOSTIC APPROFONDI — Démarrage d'un moteur isolé, sans réutiliser la mémoire de la lecture normale.");
   if(window.deepDiagnosticWorker){try{window.deepDiagnosticWorker.terminate();}catch{}}
   try{readerWorker.terminate();}catch{}
-  const diagnosticWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-isolated-deep-20261129",{type:"module"});
+  const diagnosticWorker=new Worker("./naturalisation-worker.js?v=naturalisation-reader-general-recovery-fmsave-0149-20261129",{type:"module"});
   window.deepDiagnosticWorker=diagnosticWorker;
   let diagnosticStarted=false;
   diagnosticWorker.onmessage=(event)=>{
