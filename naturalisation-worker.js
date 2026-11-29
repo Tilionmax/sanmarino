@@ -15,7 +15,7 @@ async function boot() {
   self.postMessage({type:"progress", message:"ÉTAPE 4/5 — Installation de fmsave 0.14.8 (cela peut prendre plusieurs minutes)…"});
   await pyodide.runPythonAsync("import micropip; await micropip.install('fmsave==0.14.8')");
   self.postMessage({type:"progress", message:"ÉTAPE 5/5 — Chargement du module d’analyse de sauvegarde…"});
-  const readerResponse = await fetch("naturalisation-reader.py?v=naturalisation-reader-trace-disabled-20261129", {cache:"no-store"});
+  const readerResponse = await fetch("naturalisation-reader.py?v=naturalisation-reader-deep-diagnostic-20261129", {cache:"no-store"});
   if (!readerResponse.ok) throw new Error("Impossible de charger le lecteur de sauvegarde.");
   pyodide.FS.writeFile("/home/pyodide/naturalisation_reader.py", await readerResponse.text());
   await pyodide.runPythonAsync("import sys; sys.path.insert(0, '/home/pyodide'); import naturalisation_reader");
@@ -31,19 +31,24 @@ self.onmessage = async (event) => {
       self.postMessage({type:"ready", ...versions});
       return;
     }
-    if (data.type !== "read") return;
+    if (data.type !== "read" && data.type !== "deep-diagnose") return;
     await ready;
     pyodide.FS.mkdirTree("/save");
     try { pyodide.FS.unmount("/save"); } catch {}
     pyodide.FS.mount(pyodide.FS.filesystems.WORKERFS, {files:[data.file]}, "/save");
     try {
-      const tracked = JSON.stringify(data.trackedClubs || []);
-      const history = JSON.stringify(data.trackedPlayerHistory || {});
-      const code = "naturalisation_reader.analyze_save('/save/" +
-        data.file.name.replace(/\\/g, "").replace(/'/g, "\\'") +
-        "', " + JSON.stringify(tracked) + ", " + JSON.stringify(history) + ")";
-      const result = await pyodide.runPythonAsync(code);
-      self.postMessage({type:"result", data:JSON.parse(result)});
+      const safeName = data.file.name.replace(/\\/g, "").replace(/'/g, "\\'");
+      if (data.type === "deep-diagnose") {
+        self.postMessage({type:"progress", message:"Diagnostic approfondi — lecture des seuls blocs personnels des quatre UID ciblés…"});
+        const result = await pyodide.runPythonAsync("naturalisation_reader.diagnose_deep_targets('/save/" + safeName + "')");
+        self.postMessage({type:"deep-diagnostic-result", data:JSON.parse(result)});
+      } else {
+        const tracked = JSON.stringify(data.trackedClubs || []);
+        const history = JSON.stringify(data.trackedPlayerHistory || {});
+        const code = "naturalisation_reader.analyze_save('/save/" + safeName + "', " + JSON.stringify(tracked) + ", " + JSON.stringify(history) + ")";
+        const result = await pyodide.runPythonAsync(code);
+        self.postMessage({type:"result", data:JSON.parse(result)});
+      }
     } finally {
       try { pyodide.FS.unmount("/save"); } catch {}
     }
