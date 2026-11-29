@@ -113,6 +113,12 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
   <h2>Résultat de l’analyse de la sauvegarde</h2>
   <div id="saveSummary" class="file-meta"></div>
 
+  <div class="audit-block" id="targetPlayerDiagnostic">
+   <h3>Diagnostic ciblé — Sampaolesi et Michelotti</h3>
+   <p class="reader-note">Données brutes récupérées par le lecteur fmsave pour les deux UID signalés. Tu pourras copier le contenu et me le transmettre.</p>
+   <pre id="targetPlayerDiagnosticData" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:520px;overflow:auto;background:#091625;border:1px solid var(--line);border-radius:10px;padding:14px;font:12px/1.5 ui-monospace,Consolas,monospace">Diagnostic en attente.</pre>
+  </div>
+
   <div class="audit-block" id="multiClubAudit">
    <h3>Joueurs ayant évolué dans plusieurs clubs saint-marinais au cours d’une même saison</h3>
    <div id="multiClubRows"><p class="reader-note">Contrôle en attente des résultats de l’analyse.</p></div>
@@ -416,7 +422,7 @@ async function startSaveReader(file){
   setReaderStatus("ÉCHEC — Impossible de récupérer l’historique des joueurs dans Firebase : "+(error.message||String(error)), "failed");
  }
 }
-readerWorker=new Worker("./naturalisation-worker.js?v=nation-map-audit-20261122", {type:"module"});
+readerWorker=new Worker("./naturalisation-worker.js?v=target-player-diagnostic-20261129", {type:"module"});
 readerWorker.onmessage=(event)=>{
  const data=event.data||{};
  if(data.type==="progress"){
@@ -528,6 +534,10 @@ async function renderSaveResults(result){
  try{saveResult=await saveSeasonStats(result);}catch(error){saveError=error;console.error("Naturalisation stats save error:",error);}
 
  $("playerResults").hidden=false;
+ $("targetPlayerDiagnosticData").textContent=JSON.stringify(
+  Array.isArray(result.targetPlayerDiagnostics)?result.targetPlayerDiagnostics:[],
+  null,2
+ );
  $("saveSummary").innerHTML=[
   ["Date en jeu",result.gameDate||"Non disponible"],
   ["Saison de suivi",getTrackedSeason(result.gameDate)?.season||"Non enregistrée"],
