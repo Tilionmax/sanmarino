@@ -62,6 +62,41 @@ def club_unique_id(club):
 def appearances(row):
     return int(row.starts or 0) + int(row.substitute_appearances or 0)
 
+def player_positions(player):
+    value = getattr(player, "positions", None)
+    if value is None:
+        value = getattr(player, "position", None)
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value or None
+    if isinstance(value, dict):
+        value = value.values()
+    try:
+        items = list(value)
+    except TypeError:
+        items = [value]
+    labels = []
+    for item in items:
+        label = (
+            getattr(item, "name", None)
+            or getattr(item, "position", None)
+            or getattr(item, "label", None)
+            or item
+        )
+        text = str(label).strip()
+        if text and text not in labels:
+            labels.append(text)
+    return ", ".join(labels) if labels else None
+
+def player_age(player):
+    value = getattr(player, "age", None)
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
     # Les identifiants uniques fournis par l'utilisateur sont la référence.
     # Les noms de clubs et la configuration Firebase ne servent plus à la détection.
@@ -302,6 +337,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     rows[key] = {
                         "uid": uid,
                         "name": player.name if player else None,
+                        "age": player_age(player) if player else None,
+                        "position": player_positions(player) if player else None,
                         "currentClub": player.club_name if player else None,
                         "currentClubUid": player.club_uid if player else None,
                         "databaseNationId": database_nation_id(player.nation_id) if player else None,
@@ -338,6 +375,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     rows[key] = {
                         "uid": uid,
                         "name": (player.name if player else None) or saved_player.get("name"),
+                        "age": player_age(player) if player else saved_player.get("age"),
+                        "position": player_positions(player) if player else saved_player.get("position"),
                         "currentClub": player.club_name if player else saved_player.get("currentClub"),
                         "currentClubUid": player.club_uid if player else None,
                         "databaseNationId": database_nation_id(player.nation_id) if player else saved_player.get("databaseNationId"),
@@ -350,6 +389,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 entry = rows[key]
                 if player:
                     entry["name"] = player.name or entry["name"]
+                    entry["age"] = player_age(player)
+                    entry["position"] = player_positions(player)
                     entry["currentClub"] = player.club_name or entry["currentClub"]
                     entry["currentClubUid"] = player.club_uid
                     entry["databaseNationId"] = database_nation_id(player.nation_id)
