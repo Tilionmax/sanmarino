@@ -397,7 +397,7 @@ function setReaderStatus(message,state="loading"){const el=$("readerProgress");e
 const EXCLUSION_CHUNK_PREFIX="naturalisation-exclusions-";
 const EXCLUSION_CHUNK_SIZE=4000;
 function isNaturalisationSeasonSnapshot(snapshot){
- return /^naturalisation-\\d{4}-\\d{4}$/.test(snapshot.id);
+ return /^naturalisation-\d{4}-\d{4}$/.test(snapshot.id);
 }
 async function loadExcludedPlayerUids(){
  if(!currentUser)return new Set();
@@ -425,7 +425,7 @@ async function saveExcludedPlayerUids(excludedUids){
   });
  }
  for(const snapshot of existingChunks){
-  const match=snapshot.id.match(/^(?:naturalisation-exclusions-)(\\d{4})$/);
+  const match=snapshot.id.match(/^(?:naturalisation-exclusions-)(\d{4})$/);
   if(match&&Number(match[1])>=chunkCount){
    await deleteDoc(doc(db,"users",currentUser.uid,"data",snapshot.id));
   }
