@@ -107,6 +107,12 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
    <div class="metric"><small>Dernière modification</small><strong id="fileDate">—</strong></div>
   </div>
   <div id="readerProgress" class="status loading" role="status" aria-live="polite" style="margin-top:12px">CHARGEMENT EN COURS — Préparation du lecteur de sauvegarde. L’analyse démarrera automatiquement après cette étape si un fichier est déjà sélectionné…</div>
+  <div id="loadTiming" class="file-meta" style="margin-top:12px">
+   <div class="metric"><small>Début du chargement de la sauvegarde</small><strong id="loadStartedAt">En attente</strong></div>
+   <div class="metric"><small>Chronomètre</small><strong id="loadElapsed" style="font-variant-numeric:tabular-nums">00:00</strong></div>
+   <div class="metric"><small>Fin du chargement</small><strong id="loadFinishedAt">En attente</strong></div>
+   <div class="metric"><small>Durée totale</small><strong id="loadDuration">En attente</strong></div>
+  </div>
  </section>
 
  <section class="card" id="playerResults" hidden>
@@ -376,6 +382,34 @@ function formatNationality(databaseId){
 }
 let selectedSaveFile=null,currentUser=null,trackedClubNames=[];
 let readerWorker=null,readerReady=false,pendingRead=null;
+let saveLoadStartedAt=null,saveLoadInterval=null;
+function formatElapsed(milliseconds){
+ const totalSeconds=Math.max(0,Math.floor(milliseconds/1000));
+ const hours=Math.floor(totalSeconds/3600),minutes=Math.floor((totalSeconds%3600)/60),seconds=totalSeconds%60;
+ return hours>0?hours+" h "+String(minutes).padStart(2,"0")+" min "+String(seconds).padStart(2,"0")+" s":minutes>0?minutes+" min "+String(seconds).padStart(2,"0")+" s":String(seconds).padStart(2,"0")+" s";
+}
+function updateSaveLoadClock(){
+ if(saveLoadStartedAt===null)return;
+ $("loadElapsed").textContent=formatElapsed(Date.now()-saveLoadStartedAt);
+}
+function startSaveLoadClock(){
+ if(saveLoadInterval)clearInterval(saveLoadInterval);
+ saveLoadStartedAt=Date.now();
+ $("loadStartedAt").textContent=new Date(saveLoadStartedAt).toLocaleString("fr-FR");
+ $("loadElapsed").textContent="00:00";
+ $("loadFinishedAt").textContent="En cours…";
+ $("loadDuration").textContent="En cours…";
+ saveLoadInterval=setInterval(updateSaveLoadClock,1000);
+}
+function stopSaveLoadClock(){
+ if(saveLoadStartedAt===null)return;
+ const finishedAt=Date.now(),duration=finishedAt-saveLoadStartedAt;
+ if(saveLoadInterval)clearInterval(saveLoadInterval);
+ saveLoadInterval=null;
+ $("loadElapsed").textContent=formatElapsed(duration);
+ $("loadFinishedAt").textContent=new Date(finishedAt).toLocaleString("fr-FR");
+ $("loadDuration").textContent=formatElapsed(duration);
+}
 
 function formatSize(bytes){if(bytes<1024)return bytes+" octets";if(bytes<1024*1024)return (bytes/1024).toFixed(1)+" Ko";if(bytes<1024*1024*1024)return (bytes/1024/1024).toFixed(1)+" Mo";return (bytes/1024/1024/1024).toFixed(2)+" Go";}
 function setReaderStatus(message,state="loading"){const el=$("readerProgress");el.textContent=message;el.classList.remove("loading","failed","good");if(state)el.classList.add(state);}
@@ -463,6 +497,7 @@ async function startSaveReader(file){
   setReaderStatus("ANALYSE DE LA SAUVEGARDE EN COURS — "+Math.max(0,Object.keys(trackedPlayerHistory).length-1).toLocaleString("fr-FR")+" joueurs déjà suivis chargés. Lecture des joueurs, clubs et statistiques…");
   readerWorker.postMessage({type:"read",file,trackedClubs:trackedClubNames,trackedPlayerHistory});
  }catch(error){
+  stopSaveLoadClock();
   setReaderStatus("ÉCHEC — Impossible de récupérer l’historique des joueurs dans Firebase : "+(error.message||String(error)), "failed");
  }
 }
@@ -478,13 +513,15 @@ readerWorker.onmessage=(event)=>{
  }else if(data.type==="result"){
   renderSaveResults(data.data);
  }else if(data.type==="error"){
+  stopSaveLoadClock();
   setReaderStatus("ÉCHEC — "+data.message, "failed");
  }
 };
-readerWorker.onerror=(event)=>setReaderStatus("ÉCHEC — Le moteur de lecture n’a pas pu démarrer. Recharge la page et réessaie.", "failed");
+readerWorker.onerror=(event)=>{stopSaveLoadClock();setReaderStatus("ÉCHEC — Le moteur de lecture n’a pas pu démarrer. Recharge la page et réessaie.", "failed");};
 readerWorker.postMessage({type:"boot"});
 
 function showSelectedFile(file){
+ startSaveLoadClock();
  selectedSaveFile=file;
  $("fileMeta").hidden=false;
  $("fileName").textContent=file.name;
@@ -685,6 +722,7 @@ async function renderSaveResults(result){
  if(saveError)setReaderStatus("ANALYSE TERMINÉE — ÉCHEC DE L’ENREGISTREMENT AUTOMATIQUE DANS FIREBASE. Vérifie la connexion puis relance l’analyse.", "failed");
  else if(saveResult?.saved)setReaderStatus("TERMINÉ — "+players.length.toLocaleString("fr-FR")+" joueurs analysés. Statistiques "+saveResult.season+" enregistrées automatiquement dans Firebase. Cumul recalculé sans doublons.", "good");
  else setReaderStatus("ANALYSE TERMINÉE — Aucune saison enregistrée. "+(saveResult?.reason||""), "");
+ stopSaveLoadClock();
 }
 function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 
