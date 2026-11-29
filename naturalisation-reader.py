@@ -196,6 +196,57 @@ def diagnose_target_players(players, database_nation_id):
     return output
 
 
+
+def capture_person_block_trace(target_uid=36526005):
+    """Trace uniquement la fenêtre du bloc personnel d'un joueur ciblé."""
+    from fmsave.readers.players import PlayerDecoder
+    from fmsave.readers.persons import PersonBlockDecoder
+    state={"targetUid":target_uid,"active":False,"captured":False,"candidates":[]}
+    original_player=PlayerDecoder.decode_person
+    original_decode=PersonBlockDecoder.decode
+    original_candidate=PersonBlockDecoder._try_candidate
+    def traced_player(self,game_db,record_offset,record_window_end,closing_header,*,pindex,uid):
+        if uid!=target_uid:
+            return original_player(self,game_db,record_offset,record_window_end,closing_header,pindex=pindex,uid=uid)
+        state["active"]=True;state["captured"]=True
+        state["playerRecord"]={"uid":uid,"pindex":pindex,"recordOffset":record_offset,
+          "recordWindowEnd":record_window_end,"recordWindowLength":max(0,record_window_end-record_offset),
+          "personWindowStart":record_offset+self.person_window_start_offset,
+          "closingHeader":None if closing_header is None else {"offset":getattr(closing_header,"offset",None),"uid":getattr(closing_header,"uid",None)},
+          "decodeExtent":self.layout.decode_extent,"allocatedUidMinimum":self.layout.allocated_uid_minimum}
+        try:return original_player(self,game_db,record_offset,record_window_end,closing_header,pindex=pindex,uid=uid)
+        finally:state["active"]=False
+    def traced_decode(self,game_db,window_start,window_end,personality_floor=None):
+        if state["active"]:
+            state["searchWindow"]={"start":window_start,"end":window_end,"length":max(0,window_end-window_start),
+              "personalityFloor":personality_floor,"requiresUniqueCandidate":self.require_unique_candidate,
+              "zeroOffsetFromBirth":self.zero_offset_from_birth,"markerNeedleHex":self.marker_needle.hex(),
+              "personalityHighest":self.personality_highest,"legalNameLengthMin":self.legal_name_length_min,
+              "legalNameLengthMax":self.legal_name_length_max}
+        return original_decode(self,game_db,window_start,window_end,personality_floor)
+    def traced_candidate(self,game_db,birth_date_offset,window_end):
+        if not state["active"] or len(state["candidates"])>=100:
+            return original_candidate(self,game_db,birth_date_offset,window_end)
+        start=max(0,birth_date_offset-48);end=min(len(game_db),birth_date_offset+96)
+        item={"birthDateOffset":birth_date_offset,"windowEnd":window_end,"bytesStart":start,"bytesHex":game_db[start:end].hex()}
+        try:
+            result=original_candidate(self,game_db,birth_date_offset,window_end)
+            item["accepted"]=result is not None
+            item["validatedBlockStart"]=self.last_block_start if result is not None else None
+            return result
+        except Exception as exc:
+            item["error"]=type(exc).__name__+": "+str(exc);raise
+        finally:state["candidates"].append(item)
+    PlayerDecoder.decode_person=traced_player
+    PersonBlockDecoder.decode=traced_decode
+    PersonBlockDecoder._try_candidate=traced_candidate
+    def restore():
+        PlayerDecoder.decode_person=original_player
+        PersonBlockDecoder.decode=original_decode
+        PersonBlockDecoder._try_candidate=original_candidate
+    return state,restore
+
+
 def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
     # Les identifiants uniques fournis par l'utilisateur sont la référence.
     # Les noms de clubs et la configuration Firebase ne servent plus à la détection.
@@ -221,8 +272,21 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     return nation_database_ids.get(int(local_id))
                 except (TypeError, ValueError):
                     return None
-            players = list(save.players())
+            person_trace, restore_person_trace = capture_person_block_trace(36526005)
+            try:
+                players = list(save.players())
+            finally:
+                restore_person_trace()
             target_player_diagnostics = diagnose_target_players(players, database_nation_id)
+            deep_target_diagnostic = {
+                "targetName": "Leonardo Sampaolesi", "targetUid": 36526005,
+                "traceCaptured": bool(person_trace.get("captured")),
+                "playerRecord": person_trace.get("playerRecord"),
+                "searchWindow": person_trace.get("searchWindow"),
+                "candidateCountCaptured": len(person_trace.get("candidates", [])),
+                "candidateLimit": 100, "candidates": person_trace.get("candidates", []),
+                "note": "Extraits hexadecimaux locaux autour des candidats. fmsave ne fournit pas de motif détaillé pour chaque rejet : accepted=false signifie que sa validation interne a rejeté le candidat."
+            }
             nation_player_counts = {}
             for player in players:
                 for local_nation_id in [player.nation_id, *(player.second_nation_ids or ())]:
@@ -563,6 +627,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 "multiClubPlayers": multi_club_players,
                 "galesiDebug": galesi_debug,
                 "targetPlayerDiagnostics": target_player_diagnostics,
+                "deepTargetDiagnostic": deep_target_diagnostic,
                 "excludedSammarinesePlayers": len([
                     uid for uid in player_by_uid
                     if database_nation_id(player_by_uid[uid].nation_id) == 792
