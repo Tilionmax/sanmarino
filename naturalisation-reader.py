@@ -132,6 +132,11 @@ def diagnose_target_players(players, database_nation_id):
         2000305705: "Manuel Michelotti"
     }
     by_uid = {getattr(player, "uid", None): player for player in players}
+    by_unique_id = {
+        getattr(player, "unique_id", None): player
+        for player in players
+        if getattr(player, "unique_id", None) is not None
+    }
     output = []
     fields = (
         "uid", "unique_id", "name", "common_name", "full_name", "legal_name",
@@ -139,32 +144,43 @@ def diagnose_target_players(players, database_nation_id):
         "club_uid", "club_name"
     )
     for uid, expected_name in targets.items():
-        player = by_uid.get(uid)
-        if player is None:
+        matches = []
+        game_uid_match = by_unique_id.get(uid)
+        save_uid_match = by_uid.get(uid)
+        if game_uid_match is not None:
+            matches.append(("gameDatabaseUniqueId", game_uid_match))
+        if save_uid_match is not None and save_uid_match is not game_uid_match:
+            matches.append(("saveLocalUid", save_uid_match))
+        if not matches:
             output.append({
                 "expectedName": expected_name,
                 "requestedUid": uid,
                 "found": False,
-                "note": "Aucun joueur ne possède cet UID dans save.players()."
+                "note": "Aucun joueur ne possède cet identifiant, ni comme unique_id du jeu ni comme uid local à la sauvegarde."
             })
             continue
-        raw = {field: diagnostic_value(getattr(player, field, None)) for field in fields}
-        raw["databaseNationId"] = database_nation_id(getattr(player, "nation_id", None))
-        raw["secondDatabaseNationIds"] = [
-            database_nation_id(value)
-            for value in (getattr(player, "second_nation_ids", None) or ())
-        ]
-        raw["resolvedName"] = player_name(player)
-        raw["objectType"] = type(player).__name__
-        raw["availableRelevantAttributes"] = [
-            name for name in dir(player)
-            if any(token in name.casefold() for token in ("name", "nation", "uid", "age"))
-        ]
+        match_details = []
+        for matched_by, player in matches:
+            raw = {field: diagnostic_value(getattr(player, field, None)) for field in fields}
+            raw["databaseNationId"] = database_nation_id(getattr(player, "nation_id", None))
+            raw["secondDatabaseNationIds"] = [
+                database_nation_id(value)
+                for value in (getattr(player, "second_nation_ids", None) or ())
+            ]
+            raw["resolvedName"] = player_name(player)
+            raw["matchedBy"] = matched_by
+            raw["objectType"] = type(player).__name__
+            raw["availableRelevantAttributes"] = [
+                name for name in dir(player)
+                if any(token in name.casefold() for token in ("name", "nation", "uid", "age"))
+            ]
+            match_details.append(raw)
         output.append({
             "expectedName": expected_name,
             "requestedUid": uid,
             "found": True,
-            "fields": raw
+            "matchCount": len(match_details),
+            "matches": match_details
         })
     return output
 
