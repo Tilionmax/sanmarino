@@ -548,6 +548,10 @@ async function renderSaveResults(result){
  try{saveResult=await saveSeasonStats(result);}catch(error){saveError=error;console.error("Naturalisation stats save error:",error);}
 
  $("playerResults").hidden=false;
+ window.latestDeepTargetDiagnostic=null;
+ $("downloadDeepTargetDiagnostic").disabled=true;
+ $("deepTargetDiagnosticData").textContent="Diagnostic approfondi non lancé.";
+ $("deepDiagnosticStatus").textContent="Le diagnostic approfondi est indépendant et ne se lance qu’à la demande.";
  $("targetPlayerDiagnosticData").textContent=JSON.stringify(
   Array.isArray(result.targetPlayerDiagnostics)?result.targetPlayerDiagnostics:[],
   null,2
