@@ -478,8 +478,6 @@ readerWorker.onmessage=(event)=>{
  }else if(data.type==="result"){
   renderSaveResults(data.data);
  }else if(data.type==="error"){
-  $("runDeepTargetDiagnostic").disabled=false;
-  $("deepDiagnosticStatus").textContent="Échec du diagnostic : "+data.message;
   setReaderStatus("ÉCHEC — "+data.message, "failed");
  }
 };
