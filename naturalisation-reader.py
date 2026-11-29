@@ -512,62 +512,10 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             current_counts = {}
             current_clubs = {}
             kind_counts = {}
-            target_game_id = 2000214775
-            galesi_candidates = [
-                p for p in players
-                if "galesi" in norm(p.name)
-                or p.uid == target_game_id
-                or p.unique_id == target_game_id
-            ]
-            candidate_uids = {p.uid for p in galesi_candidates}
-            galesi_debug = {
-                "targetGameId": target_game_id,
-                "playersNamedGalesi": [{
-                    "uid": p.uid, "uniqueId": p.unique_id, "name": p.name,
-                    "clubUid": p.club_uid, "clubName": p.club_name,
-                    "nationId": p.nation_id,
-                    "secondNationIds": list(p.second_nation_ids or ())
-                } for p in galesi_candidates],
-                "statsByCandidateUid": {},
-                "archivedRowsByCandidateUid": {},
-                "matchRowsByCandidateUid": {},
-                "currentRowsByUid": [],
-                "currentRowsByUniqueId": [],
-                "currentRowsByName": [],
-                "archivedRowsByUid": [],
-                "archivedRowsByUniqueId": [],
-                "archivedRowsByName": [],
-                "matchRowsByUid": [],
-                "matchRowsByUniqueId": [],
-                "matchRowsByName": [],
-                "statsUidDiagnostics": {}
-            }
             current_stats = list(save.player_season_stats())
-            player_uids = {p.uid for p in players}
-            nonnull_stat_uids = {row.player_uid for row in current_stats if row.player_uid is not None}
-            galesi_debug["statsUidDiagnostics"] = {
-                "rowsWithPlayerUid": sum(1 for row in current_stats if row.player_uid is not None),
-                "distinctStatsPlayerUids": len(nonnull_stat_uids),
-                "statsUidsMatchingDecodedPlayers": len(nonnull_stat_uids & player_uids),
-                "sampleRows": [{ "playerUid": row.player_uid, "playerName": row.player_name, "kind": getattr(row.kind, "name", str(row.kind)) } for row in current_stats[:5]]
-            }
             for row in current_stats:
                 kind = getattr(row.kind, "name", str(row.kind)).casefold().rsplit(".", 1)[-1]
                 kind_counts[kind] = kind_counts.get(kind, 0) + 1
-                row_info = {
-                    "playerUid": row.player_uid, "playerName": row.player_name,
-                    "kind": kind, "clubUid": row.club_uid,
-                    "clubName": row.club_name, "starts": row.starts,
-                    "substituteAppearances": row.substitute_appearances
-                }
-                if row.player_uid in candidate_uids:
-                    galesi_debug["statsByCandidateUid"].setdefault(str(row.player_uid), []).append(row_info)
-                if row.player_uid == -1:
-                    galesi_debug["currentRowsByUid"].append(row_info)
-                if row.player_uid == -2:
-                    galesi_debug["currentRowsByUniqueId"].append(row_info)
-                if norm(row.player_name) == norm("Vincenzo Galesi"):
-                    galesi_debug["currentRowsByName"].append(row_info)
                 if not ("league" in kind or "cup" in kind or "continental" in kind):
                     continue
                 if row.club_uid not in tracked_club_uids:
@@ -627,37 +575,6 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     "totalAppearances": sum(club_counts.values())
                 })
             multi_club_players.sort(key=lambda item: (item["name"] or "").casefold())
-
-            archived_counts = {}
-            archived_clubs = {}
-            archived_seasons = {}
-            history_count = 0
-            try:
-                history = list(save.player_season_history())
-                history_count = len(history)
-                for row in history:
-                    kind = getattr(row.kind, "name", str(row.kind)).casefold().rsplit(".", 1)[-1]
-                    if not ("league" in kind or "cup" in kind or "continental" in kind):
-                        continue
-                    row_info = {
-                        "playerUid": row.player_uid, "playerName": row.player_name,
-                        "kind": kind, "clubUid": row.club_uid,
-                        "clubName": row.club_name, "starts": row.starts,
-                        "substituteAppearances": row.substitute_appearances,
-                        "seasonYear": int(row.season_year)
-                    }
-                    if row.player_uid in candidate_uids:
-                        galesi_debug.setdefault("archivedRowsByCandidateUid", {}).setdefault(str(row.player_uid), []).append(row_info)
-                    if row.player_uid == -1:
-                        galesi_debug["archivedRowsByUid"].append(row_info)
-                    if row.player_uid == -2:
-                        galesi_debug["archivedRowsByUniqueId"].append(row_info)
-                    if norm(row.player_name) == norm("Vincenzo Galesi"):
-                        galesi_debug["archivedRowsByName"].append(row_info)
-                    # Les saisons antérieures à 2026/2027 ne participent plus au compteur.
-                    # On conserve leur lecture uniquement pour le diagnostic fmsave.
-            except Exception as exc:
-                messages.append("Historique des saisons indisponible : " + type(exc).__name__)
 
             rows = {}
             excluded_sammarinese_uids = set()
@@ -774,22 +691,6 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             for uid_text in excluded_sammarinese_uids:
                 rows.pop(str(uid_text), None)
 
-            try:
-                for row in save.player_match_stats():
-                    if row.player_uid in candidate_uids or "galesi" in norm(row.player_name):
-                        target = "matchRowsByCandidateUid" if row.player_uid in candidate_uids else "matchRowsByName"
-                        galesi_debug.setdefault(target, []).append({
-                            "playerUid": row.player_uid, "playerName": row.player_name,
-                            "date": row.date.isoformat() if row.date else None,
-                            "competitionId": row.competition_id,
-                            "opponent": row.opponent_club_name,
-                            "minutes": row.minutes
-                        })
-            except Exception as exc:
-                galesi_debug["matchStatsError"] = type(exc).__name__
-            messages.append("Diagnostic Galesi : " + json.dumps(galesi_debug, ensure_ascii=False))
-            messages.append("Types de statistiques saison : " + json.dumps(kind_counts, ensure_ascii=False))
-
             for warning in caught:
                 if issubclass(warning.category, fmsave.ReaderCheckWarning):
                     messages.append(str(warning.message))
@@ -805,7 +706,6 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 "totalClubsDecoded": len(clubs),
                 "currentStatsRows": len(current_stats),
                 "currentStatsKinds": kind_counts,
-                "historyStatsRows": history_count,
                 "nationMap": nation_map,
                 "trackedClubCount": len(tracked_club_names),
                 "trackedClubNames": tracked_club_names,
@@ -816,7 +716,6 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 "trackedClubUids": len(tracked_club_uids),
                 "clubAudit": club_audit_output,
                 "multiClubPlayers": multi_club_players,
-                "galesiDebug": galesi_debug,
                 "targetPlayerDiagnostics": target_player_diagnostics,
                 "personRecovery": person_recovery,
                 "deepTargetDiagnostic": deep_target_diagnostic,
