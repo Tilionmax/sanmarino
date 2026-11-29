@@ -693,7 +693,11 @@ def diagnose_deep_targets(path):
                         is_last_record=position == last_position,
                         next_record_ambiguous=next_ambiguous
                     )
-                    closing_offset = None if closing is None else int(closing.offset)
+                    closing_offset = (
+                        int(closing.offset)
+                        if closing is not None and closing.offset is not None
+                        else None
+                    )
                     search_end = record_end if closing_offset is None else closing_offset
                     search_start = record_offset + decoder.person_window_start_offset
                     candidates = []
@@ -727,7 +731,11 @@ def diagnose_deep_targets(path):
                             "recordWindowEnd": int(record_end),
                             "pindex": pindex,
                             "uid": uid,
-                            "uniqueIdFromClosingHeader": int(closing.uid) if closing is not None else None,
+                            "uniqueIdFromClosingHeader": (
+                                int(closing.uid)
+                                if closing is not None and closing.uid is not None
+                                else None
+                            ),
                             "closingHeaderOffset": closing_offset
                         },
                         "searchWindow": {
