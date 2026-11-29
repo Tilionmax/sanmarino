@@ -574,6 +574,7 @@ async function renderSaveResults(result){
      return (av-bv)*sortDirection;
     }
     if(sortKey==="player"){av=String(a.name||"")+" "+String(a.uid||"");bv=String(b.name||"")+" "+String(b.uid||"");}
+    else if(sortKey==="position"){av=String(a.position||"");bv=String(b.position||"");}
     else if(sortKey==="club"){av=String(a.currentClub||"");bv=String(b.currentClub||"");}
     else{
      av=[formatNationality(a.databaseNationId),...(a.secondDatabaseNationIds||[]).map(formatNationality)].join(" / ");
@@ -592,7 +593,7 @@ async function renderSaveResults(result){
    return '<tr><td><strong>'+escapeHtml(player.name||"Nom non lu")+'</strong><br><span class="pill">UID '+escapeHtml(String(player.uid))+'</span></td><td class="num">'+(player.age==null?"—":escapeHtml(String(player.age)))+'</td><td>'+escapeHtml(player.position||"—")+'</td><td>'+escapeHtml(player.currentClub||"—")+'</td><td>'+escapeHtml(nationality)+'</td><td class="num">'+current.toLocaleString("fr-FR")+'</td><td class="num"><strong>'+total.toLocaleString("fr-FR")+' / 100</strong></td></tr>';
   };
   $("playerRows").innerHTML=inProgress.map(rowHtml).join("")||'<tr><td colspan="7">'+(query?"Aucun joueur en cours ne correspond à cette recherche.":"Aucun joueur en cours de naturalisation.")+'</td></tr>';
-  $("eligiblePlayerRows").innerHTML=toNaturalise.map(rowHtml).join("")||'<tr><td colspan="5">'+(query?"Aucun joueur à naturaliser ne correspond à cette recherche.":"Aucun joueur n’a encore atteint les 100 matchs officiels.")+'</td></tr>';
+  $("eligiblePlayerRows").innerHTML=toNaturalise.map(rowHtml).join("")||'<tr><td colspan="7">'+(query?"Aucun joueur à naturaliser ne correspond à cette recherche.":"Aucun joueur n’a encore atteint les 100 matchs officiels.")+'</td></tr>';
  };
  $("playerSearch").value="";
  $("playerSearch").oninput=renderPlayerRows;
