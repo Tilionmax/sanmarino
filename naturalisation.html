@@ -113,6 +113,12 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
    <div class="metric"><small>Fin du chargement</small><strong id="loadFinishedAt">En attente</strong></div>
    <div class="metric"><small>Durée totale</small><strong id="loadDuration">En attente</strong></div>
   </div>
+  <div class="file-meta" style="margin-top:10px">
+   <div class="metric"><small>Préparation du moteur Python</small><strong id="timingBoot">En attente</strong></div>
+   <div class="metric"><small>Historique Firebase</small><strong id="timingHistory">En attente</strong></div>
+   <div class="metric"><small>Analyse de la sauvegarde FM</small><strong id="timingAnalysis">En attente</strong></div>
+   <div class="metric"><small>Enregistrement Firebase</small><strong id="timingSave">En attente</strong></div>
+  </div>
  </section>
 
  <section class="card" id="playerResults" hidden>
@@ -382,7 +388,10 @@ function formatNationality(databaseId){
 }
 let selectedSaveFile=null,currentUser=null,trackedClubNames=[];
 let readerWorker=null,readerReady=false,pendingRead=null;
-let saveLoadStartedAt=null,saveLoadInterval=null;
+let saveLoadStartedAt=null,saveLoadInterval=null,readerBootTiming=null;
+function showPhaseTiming(id,milliseconds){
+ $(id).textContent=Number.isFinite(milliseconds)?formatElapsed(milliseconds):"Non disponible";
+}
 function formatElapsed(milliseconds){
  const totalSeconds=Math.max(0,Math.floor(milliseconds/1000));
  const hours=Math.floor(totalSeconds/3600),minutes=Math.floor((totalSeconds%3600)/60),seconds=totalSeconds%60;
@@ -493,9 +502,12 @@ async function startSaveReader(file){
  $("playerResults").hidden=true;
  setReaderStatus("ANALYSE EN COURS — Récupération de l’historique des joueurs puis lecture de la sauvegarde FM27. Ne ferme pas cette page…");
  try{
+  const historyStartedAt=performance.now();
   const trackedPlayerHistory=await loadTrackedPlayerHistory();
+  const historyDuration=performance.now()-historyStartedAt;
+  showPhaseTiming("timingHistory",historyDuration);
   setReaderStatus("ANALYSE DE LA SAUVEGARDE EN COURS — "+Math.max(0,Object.keys(trackedPlayerHistory).length-1).toLocaleString("fr-FR")+" joueurs déjà suivis chargés. Lecture des joueurs, clubs et statistiques…");
-  readerWorker.postMessage({type:"read",file,trackedClubs:trackedClubNames,trackedPlayerHistory});
+  readerWorker.postMessage({type:"read",file,trackedClubs:trackedClubNames,trackedPlayerHistory,timing:{historyMs:historyDuration}});
  }catch(error){
   stopSaveLoadClock();
   setReaderStatus("ÉCHEC — Impossible de récupérer l’historique des joueurs dans Firebase : "+(error.message||String(error)), "failed");
@@ -508,10 +520,12 @@ readerWorker.onmessage=(event)=>{
   setReaderStatus("CHARGEMENT EN COURS — "+data.message, "loading");
  }else if(data.type==="ready"){
   readerReady=true;
+  readerBootTiming=data.bootTiming||null;
+  if(readerBootTiming)showPhaseTiming("timingBoot",readerBootTiming.totalMs);
   setReaderStatus("LECTEUR PRÊT — Le moteur est chargé. Sélectionne ta sauvegarde pour lancer l’analyse.", "good");
   if(pendingRead){const file=pendingRead;pendingRead=null;startSaveReader(file);}
  }else if(data.type==="result"){
-  renderSaveResults(data.data);
+  renderSaveResults(data.data,data.timing||{});
  }else if(data.type==="error"){
   stopSaveLoadClock();
   setReaderStatus("ÉCHEC — "+data.message, "failed");
@@ -621,10 +635,14 @@ async function saveSeasonStats(result){
  });
  return {saved:true,season:season.season,playerCount:Object.keys(mergedPlayers).length};
 }
-async function renderSaveResults(result){
+async function renderSaveResults(result,timing={}){
  const players=Array.isArray(result.players)?result.players:[];
+ if(Number.isFinite(timing.analysisMs))showPhaseTiming("timingAnalysis",timing.analysisMs);
+ if(Number.isFinite(timing.historyMs))showPhaseTiming("timingHistory",timing.historyMs);
  let saveResult=null,saveError=null;
+ const saveStartedAt=performance.now();
  try{saveResult=await saveSeasonStats(result);}catch(error){saveError=error;console.error("Naturalisation stats save error:",error);}
+ showPhaseTiming("timingSave",performance.now()-saveStartedAt);
 
  $("playerResults").hidden=false;
  const recoveryReportButton=$("downloadRecoveryReport");
