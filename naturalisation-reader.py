@@ -62,32 +62,48 @@ def club_unique_id(club):
 def appearances(row):
     return int(row.starts or 0) + int(row.substitute_appearances or 0)
 
-def player_positions(player):
-    value = getattr(player, "positions", None)
-    if value is None:
-        value = getattr(player, "position", None)
-    if value is None:
+def player_name(player):
+    if player is None:
         return None
-    if isinstance(value, str):
-        return value or None
-    if isinstance(value, dict):
-        value = value.values()
-    try:
-        items = list(value)
-    except TypeError:
-        items = [value]
-    labels = []
-    for item in items:
-        label = (
-            getattr(item, "name", None)
-            or getattr(item, "position", None)
-            or getattr(item, "label", None)
-            or item
-        )
-        text = str(label).strip()
-        if text and text not in labels:
-            labels.append(text)
-    return ", ".join(labels) if labels else None
+    for field in ("name", "common_name", "full_name", "legal_name"):
+        value = getattr(player, field, None)
+        if value and str(value).strip():
+            return str(value).strip()
+    parts = [
+        str(getattr(player, field, "") or "").strip()
+        for field in ("first_name", "last_name")
+    ]
+    name = " ".join(part for part in parts if part)
+    return name or None
+
+POSITION_LABELS = {
+    "gk": "Gardien", "sw": "Libéro",
+    "dl": "Défenseur gauche", "dc": "Défenseur central", "dr": "Défenseur droit",
+    "dm": "Milieu défensif", "ml": "Milieu gauche", "mc": "Milieu central",
+    "mr": "Milieu droit", "aml": "Ailier gauche", "amc": "Milieu offensif central",
+    "amr": "Ailier droit", "stc": "Avant-centre",
+    "wbl": "Piston gauche", "wbr": "Piston droit"
+}
+
+def player_positions(player):
+    if player is None:
+        return None
+    # fmsave fournit une structure Positions avec une note par poste.
+    ratings = getattr(player, "positions", None)
+    if ratings is None:
+        return None
+    ranked = []
+    for order, code in enumerate(POSITION_LABELS):
+        try:
+            rating = int(getattr(ratings, code, 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if rating > 1:
+            ranked.append((rating, -order, code))
+    if not ranked:
+        return None
+    best = max(ranked)[2]
+    return POSITION_LABELS[best]
 
 def player_age(player):
     value = getattr(player, "age", None)
@@ -272,7 +288,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 player = player_by_uid.get(uid)
                 multi_club_players.append({
                     "uid": uid,
-                    "name": player.name if player else None,
+                    "name": player_name(player),
                     "clubs": [{
                         "name": club_by_uid[club_uid].name if club_uid in club_by_uid else "Club non identifié",
                         "appearances": count
@@ -374,7 +390,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 if key not in rows:
                     rows[key] = {
                         "uid": uid,
-                        "name": (player.name if player else None) or saved_player.get("name"),
+                        "name": player_name(player) or saved_player.get("name"),
                         "age": player_age(player) if player else saved_player.get("age"),
                         "position": player_positions(player) if player else saved_player.get("position"),
                         "currentClub": player.club_name if player else saved_player.get("currentClub"),
@@ -388,7 +404,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     }
                 entry = rows[key]
                 if player:
-                    entry["name"] = player.name or entry["name"]
+                    entry["name"] = player_name(player) or entry["name"]
                     entry["age"] = player_age(player)
                     entry["position"] = player_positions(player)
                     entry["currentClub"] = player.club_name or entry["currentClub"]
