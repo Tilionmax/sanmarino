@@ -592,7 +592,6 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 player = player_by_uid.get(uid)
                 club_name = (
                     current_clubs.get((uid, club_uid))
-                    or archived_clubs.get((uid, club_uid))
                     or (player.club_name if player and player.club_uid == club_uid else None)
                     or (club_by_uid[club_uid].name if club_uid in club_by_uid else "Club non identifié")
                 )
