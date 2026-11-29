@@ -413,12 +413,51 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             # staff() contient les personnes employées qui ne sont pas joueurs.
             # La différence préserve les joueurs actifs ayant aussi un rôle staff.
             retired_staff_uids = set()
+            staff_records = []
+            staff_detection_error = None
             try:
-                staff_uids = {int(x.uid) for x in save.staff() if getattr(x, "uid", None) is not None}
+                staff_records = list(save.staff())
+                staff_uids = {int(x.uid) for x in staff_records if getattr(x, "uid", None) is not None}
                 active_player_uids = {int(x.uid) for x in players if getattr(x, "uid", None) is not None}
                 retired_staff_uids = staff_uids - active_player_uids
             except Exception as exc:
-                messages.append("Détection des membres du staff indisponible : " + type(exc).__name__)
+                staff_detection_error = type(exc).__name__
+                messages.append("Détection des membres du staff indisponible : " + staff_detection_error)
+
+            # Diagnostic ciblé : vérifie si l'UID affiché dans le suivi est bien
+            # présent dans staff(), et s'il existe encore dans players().
+            def staff_audit_record(record):
+                return {
+                    "uid": getattr(record, "uid", None),
+                    "uniqueId": getattr(record, "unique_id", None),
+                    "name": getattr(record, "name", None),
+                    "job": str(getattr(record, "job", None)) if getattr(record, "job", None) is not None else None,
+                    "clubUid": getattr(record, "club_uid", None),
+                    "clubName": getattr(record, "club_name", None),
+                    "listedClubUid": getattr(record, "listed_club_uid", None),
+                    "inClubLists": getattr(record, "in_club_lists", None),
+                    "hasContract": getattr(record, "has_contract", None)
+                }
+            retired_staff_audit = {
+                "targetUid": 43002858,
+                "staffDetectionError": staff_detection_error,
+                "staffByUid": [staff_audit_record(x) for x in staff_records if getattr(x, "uid", None) is not None and int(x.uid) == 43002858],
+                "playersByUid": [{
+                    "uid": getattr(x, "uid", None),
+                    "uniqueId": getattr(x, "unique_id", None),
+                    "name": getattr(x, "name", None),
+                    "clubUid": getattr(x, "club_uid", None),
+                    "clubName": getattr(x, "club_name", None)
+                } for x in players if getattr(x, "uid", None) is not None and int(x.uid) == 43002858],
+                "staffByName": [staff_audit_record(x) for x in staff_records if norm(getattr(x, "name", None) or "") == norm("Alessandro Molinari")],
+                "playersByName": [{
+                    "uid": getattr(x, "uid", None),
+                    "uniqueId": getattr(x, "unique_id", None),
+                    "name": getattr(x, "name", None),
+                    "clubUid": getattr(x, "club_uid", None),
+                    "clubName": getattr(x, "club_name", None)
+                } for x in players if norm(getattr(x, "name", None) or "") == norm("Alessandro Molinari")]
+            }
             clubs_by_unique_id = {
                 club_unique_id(c): c for c in clubs
                 if club_unique_id(c) in tracked_ids
