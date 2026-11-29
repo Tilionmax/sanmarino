@@ -410,6 +410,15 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             clubs = list(save.clubs())
             player_by_uid = {p.uid: p for p in players}
             club_by_uid = {c.uid: c for c in clubs}
+            # staff() contient les personnes employées qui ne sont pas joueurs.
+            # La différence préserve les joueurs actifs ayant aussi un rôle staff.
+            retired_staff_uids = set()
+            try:
+                staff_uids = {int(x.uid) for x in save.staff() if getattr(x, "uid", None) is not None}
+                active_player_uids = {int(x.uid) for x in players if getattr(x, "uid", None) is not None}
+                retired_staff_uids = staff_uids - active_player_uids
+            except Exception as exc:
+                messages.append("Détection des membres du staff indisponible : " + type(exc).__name__)
             clubs_by_unique_id = {
                 club_unique_id(c): c for c in clubs
                 if club_unique_id(c) in tracked_ids
@@ -586,6 +595,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 tracked_player_history = json.loads(tracked_player_history_json or "{}")
             except (TypeError, ValueError):
                 tracked_player_history = {}
+            excluded_staff_uids = {str(uid) for uid in retired_staff_uids}
+            excluded_staff_uids.update(str(uid) for uid in tracked_player_history.get("_excludedStaffUids", []))
             all_keys = set(current_counts)
             for uid, player in player_by_uid.items():
                 if player.club_uid in tracked_club_uids:
@@ -601,6 +612,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 if club_uid not in tracked_club_uids:
                     continue
                 key = str(uid)
+                if key in excluded_staff_uids:
+                    continue
                 if key not in rows:
                     rows[key] = {
                         "uid": uid,
@@ -629,6 +642,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 except (TypeError, ValueError):
                     continue
                 key = str(uid)
+                if key in excluded_staff_uids:
+                    continue
                 player = player_by_uid.get(uid)
                 saved_nation_ids = [saved_player.get("databaseNationId")]
                 saved_nation_ids.extend(saved_player.get("secondDatabaseNationIds") or [])
@@ -673,7 +688,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             # la nationalité reste visible pour permettre sa modification dans l'éditeur.
             previously_tracked_uids = {
                 str(uid) for uid in tracked_player_history
-                if uid != "_excludedSammarineseUids"
+                if not str(uid).startswith("_")
             }
             excluded_sammarinese_uids.update(
                 str(uid) for uid in tracked_player_history.get("_excludedSammarineseUids", [])
@@ -684,6 +699,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 if 792 in nation_ids and str(uid_text) not in previously_tracked_uids:
                     excluded_sammarinese_uids.add(str(uid_text))
                     rows.pop(uid_text, None)
+            for uid_text in excluded_staff_uids:
+                rows.pop(str(uid_text), None)
             for uid_text in excluded_sammarinese_uids:
                 rows.pop(str(uid_text), None)
 
@@ -739,7 +756,8 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     if database_nation_id(player_by_uid[uid].nation_id) == 792
                     or 792 in [value for value in (database_nation_id(n) for n in (player_by_uid[uid].second_nation_ids or ())) if value is not None]
                 ]),
-                "excludedPlayerUids": sorted(excluded_sammarinese_uids),
+                "excludedPlayerUids": sorted(excluded_sammarinese_uids | excluded_staff_uids),
+                "excludedRetiredStaffPlayers": len(excluded_staff_uids),
                 "players": sorted(rows.values(), key=lambda p: (p["name"] or "").casefold()),
                 "warnings": messages
             }, ensure_ascii=False)
