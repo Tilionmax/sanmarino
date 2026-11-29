@@ -684,6 +684,7 @@ async function renderSaveResults(result,timing={}){
   ["Saison de suivi",getTrackedSeason(result.gameDate)?.season||"Non enregistrée"],
   ["Joueurs décodés",Number(result.totalPlayersDecoded||0).toLocaleString("fr-FR")],
   ["Joueurs suivis (actuels et anciens)",players.length.toLocaleString("fr-FR")],
+  ["Joueurs retirés du suivi / compteur remis à zéro",Number((result.resetPlayerHistoryUids||[]).length).toLocaleString("fr-FR")],
   ["Joueurs déjà saint-marinais exclus",Number(result.excludedSammarinesePlayers||0).toLocaleString("fr-FR")]
  ].map(([label,value])=>'<div class="metric"><small>'+escapeHtml(label)+'</small><strong>'+escapeHtml(String(value))+'</strong></div>').join("");
  const multiClub=Array.isArray(result.multiClubPlayers)?result.multiClubPlayers:[];
