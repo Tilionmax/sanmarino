@@ -51,7 +51,33 @@ TRACKED_CLUBS = [
     {"name": "San Marino Calcio", "unique_id": 2000113410}
 ]
 
+# Certains historiques FM conservent les anciens unique_id de clubs suivis.
+# Alias confirmés dans le rapport d'archives du 29/11/2026 ; ils désignent
+# les mêmes clubs et ne doivent pas être classés comme des clubs étrangers.
+TRACKED_CLUB_ID_ALIASES = {
+    1301140: 1301141,  # AC Libertas
+    1301124: 1301125,  # FC Domagnano
+    8728031: 8800000,  # FC Fiorentino
+    1301130: 1301131,  # SS Folgore/Falciano
+    1301128: 1301129,  # La Fiorita 1967
+    8800002: 8800002,  # SS Pennarossa (identifiant actuel)
+    1301134: 1301135,  # SS San Giovanni
+    60021240: 60021565, # San Marino Academy
+    1301126: 1301127,  # SC Faetano
+    1301109: 1301121,  # SP Cailungo
+    1301122: 1301123,  # SS Cosmos
+    1301132: 1301133,  # SS Murata
+    1301136: 1301137,  # Tre Fiori
+    1301138: 1301139,  # SS Virtus
+    2000113344: 2000113410, # San Marino Calcio
+}
+
 TRACKED_BY_ID = {club["unique_id"]: club["name"] for club in TRACKED_CLUBS}
+TRACKED_BY_ID.update({
+    alias_id: TRACKED_BY_ID[canonical_id]
+    for alias_id, canonical_id in TRACKED_CLUB_ID_ALIASES.items()
+    if canonical_id in TRACKED_BY_ID
+})
 
 def club_unique_id(club):
     value = getattr(club, "unique_id", None)
