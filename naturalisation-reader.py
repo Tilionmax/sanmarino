@@ -60,7 +60,6 @@ TRACKED_CLUB_ID_ALIASES = {
     8728031: 8800000,  # FC Fiorentino
     1301130: 1301131,  # SS Folgore/Falciano
     1301128: 1301129,  # La Fiorita 1967
-    8800002: 8800002,  # SS Pennarossa (identifiant actuel)
     1301134: 1301135,  # SS San Giovanni
     60021240: 60021565, # San Marino Academy
     1301126: 1301127,  # SC Faetano
