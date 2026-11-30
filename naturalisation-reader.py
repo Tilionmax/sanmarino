@@ -674,7 +674,6 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                     if (
                         row.player_uid is not None and row.player_uid >= 0
                         and archived_club_uid in tracked_club_uids
-                        and ("league" in kind_name or "cup" in kind_name or "continental" in kind_name)
                         and archived_count > 0
                         and year_candidate is not None
                     ):
@@ -685,11 +684,42 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                         if year_candidate is not None:
                             archive_key = (int(row.player_uid), year_candidate)
                             archive_entry = archived_season_counts.setdefault(
-                                archive_key, {"appearances": 0, "clubs": set()}
+                                archive_key, {"appearances": 0, "clubs": {}, "excludedAppearances": 0}
                             )
-                            archive_entry["appearances"] += archived_count
-                            if row.club_name:
-                                archive_entry["clubs"].add(str(row.club_name))
+                            club_key = str(archived_club_uid)
+                            club_entry = archive_entry["clubs"].setdefault(
+                                club_key, {
+                                    "uid": int(archived_club_uid),
+                                    "name": str(row.club_name or "Club suivi"),
+                                    "officialAppearances": 0,
+                                    "excludedAppearances": 0,
+                                    "competitions": {}
+                                }
+                            )
+                            competition = club_entry["competitions"].setdefault(
+                                str(kind_name), {
+                                    "kind": str(kind),
+                                    "appearances": 0,
+                                    "starts": 0,
+                                    "substituteAppearances": 0,
+                                    "minutes": 0,
+                                    "rows": 0
+                                }
+                            )
+                            competition["appearances"] += archived_count
+                            competition["starts"] += int(row.starts or 0)
+                            competition["substituteAppearances"] += int(row.substitute_appearances or 0)
+                            competition["minutes"] += int(row.minutes or 0)
+                            competition["rows"] += 1
+                            is_official = (
+                                "league" in kind_name or "cup" in kind_name or "continental" in kind_name
+                            )
+                            if is_official:
+                                archive_entry["appearances"] += archived_count
+                                club_entry["officialAppearances"] += archived_count
+                            else:
+                                archive_entry["excludedAppearances"] += archived_count
+                                club_entry["excludedAppearances"] += archived_count
             except Exception as exc:
                 archived_history_reader_error = type(exc).__name__ + ": " + str(exc)[:500]
                 messages.append(
@@ -821,13 +851,19 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                         "archivedSeasons": []
                     }
                 entry = rows[key]
-                for club_name in sorted(archived["clubs"]):
+                archived_clubs = sorted(
+                    archived["clubs"].values(),
+                    key=lambda club: (club["name"] or "").casefold()
+                )
+                for club in archived_clubs:
+                    club_name = club.get("name")
                     if club_name and club_name not in entry["clubs"]:
                         entry["clubs"].append(club_name)
                 entry["archivedSeasons"].append({
                     "seasonYearCandidate": year_candidate,
                     "appearances": archived["appearances"],
-                    "clubs": sorted(archived["clubs"])
+                    "excludedAppearances": archived.get("excludedAppearances", 0),
+                    "clubs": archived_clubs
                 })
                 entry["archivedAppearances"] += archived["appearances"]
 
