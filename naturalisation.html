@@ -798,19 +798,17 @@ async function renderSaveResults(result,timing={}){
    " — "+inProgress.length.toLocaleString("fr-FR")+" en cours, "+toNaturalise.length.toLocaleString("fr-FR")+" à naturaliser.";
   const renderPlayerDetail=player=>{
    const seasons=Array.isArray(player.archivedSeasons)?player.archivedSeasons:[];
-   const official=seasons.reduce((sum,season)=>sum+Number(season.appearances||0),0);
-   const excluded=seasons.reduce((sum,season)=>sum+Number(season.excludedAppearances||0),0);
-   const seasonHtml=seasons.length?seasons.slice().sort((a,b)=>Number(a.seasonYearCandidate)-Number(b.seasonYearCandidate)).map(season=>{
-    const clubs=Array.isArray(season.clubs)?season.clubs:[];
-    const clubsHtml=clubs.map(club=>{
-     const kinds=Object.values(club.competitions||{}).sort((a,b)=>String(a.kind||"").localeCompare(String(b.kind||""),"fr")).map(kind=>
-      '<div class="player-detail-kind"><strong>'+escapeHtml(kind.kind||"Type non identifié")+'</strong><span>'+Number(kind.appearances||0).toLocaleString("fr-FR")+' match(s)</span><span>'+Number(kind.starts||0).toLocaleString("fr-FR")+' titularisation(s)</span><span>'+Number(kind.substituteAppearances||0).toLocaleString("fr-FR")+' entrée(s)</span><span>'+Number(kind.minutes||0).toLocaleString("fr-FR")+' min</span></div>'
-     ).join("");
-     return '<div class="player-detail-club"><strong>'+escapeHtml(club.name||"Club non identifié")+'</strong><div class="player-detail-summary"><span>Officiels retenus : '+Number(club.officialAppearances||0).toLocaleString("fr-FR")+'</span><span>Exclus : '+Number(club.excludedAppearances||0).toLocaleString("fr-FR")+'</span></div>'+ (kinds||'<p class="reader-note">Aucun détail de compétition disponible.</p>')+'</div>';
-    }).join("");
-    return '<div class="player-detail-season"><h4>Année d’archive '+escapeHtml(String(season.seasonYearCandidate))+' <span class="pill">année candidate à confirmer</span></h4><div class="player-detail-summary"><span>Matchs officiels : '+Number(season.appearances||0).toLocaleString("fr-FR")+'</span><span>Matchs exclus : '+Number(season.excludedAppearances||0).toLocaleString("fr-FR")+'</span></div>'+(clubsHtml||'<p class="reader-note">Aucun détail de club disponible.</p>')+'</div>';
-   }).join(""):'<p class="reader-note">Aucune archive saisonnière détaillée disponible pour ce joueur. Le cumul peut provenir des saisons déjà enregistrées dans Firebase.</p>';
-   return '<tr class="player-detail-row"><td colspan="7"><div class="player-detail"><h4>Détail du compteur — '+escapeHtml(player.name||"Nom non lu")+'</h4><div class="player-detail-summary"><span>Cumul retenu : '+Number(player.totalOfficialAppearances||0).toLocaleString("fr-FR")+' / 100</span><span>Archives officielles lues : '+official.toLocaleString("fr-FR")+'</span><span>Matchs archivés exclus : '+excluded.toLocaleString("fr-FR")+'</span></div>'+seasonHtml+'<p class="reader-note">Les années indiquées sont celles fournies par les archives FM : leur correspondance exacte avec la saison sportive n’est pas encore confirmée. Les matchs retenus dans le compteur sont les compétitions officielles ; les autres catégories sont affichées mais exclues.</p></div></td></tr>';
+   const rows=seasons.slice().sort((a,b)=>Number(b.seasonYearCandidate)-Number(a.seasonYearCandidate)).flatMap(season=>{
+    const year=Number(season.seasonYearCandidate);
+    const seasonLabel=Number.isInteger(year)?year+"/"+(year+1):String(season.seasonYearCandidate??"—");
+    return (Array.isArray(season.clubs)?season.clubs:[])
+     .filter(club=>Number(club.officialAppearances||0)>0)
+     .map(club=>'<tr><td>'+escapeHtml(seasonLabel)+'</td><td>'+escapeHtml(club.name||"Club non identifié")+'</td><td class="num">'+Number(club.officialAppearances||0).toLocaleString("fr-FR")+'</td></tr>');
+   });
+   const table=rows.length
+    ?'<div class="table-wrap"><table class="player-history-table"><thead><tr><th>Saison</th><th>Club</th><th class="num">Apparitions</th></tr></thead><tbody>'+rows.join("")+'</tbody></table></div>'
+    :'<p class="reader-note">Aucune archive saisonnière détaillée disponible pour ce joueur. Le cumul peut provenir des saisons déjà enregistrées dans Firebase.</p>';
+   return '<tr class="player-detail-row"><td colspan="7"><div class="player-detail"><h4>Historique des apparitions — '+escapeHtml(player.name||"Nom non lu")+'</h4>'+table+'<p class="reader-note">Seules les apparitions en compétitions officielles sont affichées. Les matchs amicaux et autres catégories exclues du compteur ne figurent pas dans ce récapitulatif.</p></div></td></tr>';
   };
   const rowHtml=(player,allowDetail=false)=>{
    const nationality=[formatNationality(player.databaseNationId),...(player.secondDatabaseNationIds||[]).map(formatNationality)].join(" / ");
