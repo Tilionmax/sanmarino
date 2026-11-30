@@ -676,7 +676,7 @@ async function saveSeasonStats(result){
   const saved=snapshot.data()||{};
   if(Number(saved.seasonStartYear)<2026)return;
   Object.entries(saved.players||{}).forEach(([uid,entry])=>{
-   if(excludedUids.has(String(uid)))return;
+   if(excludedUids.has(String(uid))||resetUids.has(String(uid)))return;
    totals[uid]=(totals[uid]||0)+Math.max(Number(entry.appearances)||0,Number(entry.archivedAppearances)||0);
   });
  });
@@ -730,7 +730,8 @@ async function renderSaveResults(result,timing={}){
   ["Joueurs décodés",Number(result.totalPlayersDecoded||0).toLocaleString("fr-FR")],
   ["Joueurs suivis (actuels et anciens)",players.length.toLocaleString("fr-FR")],
   ["Joueurs retirés du suivi / compteur remis à zéro",Number((result.resetPlayerHistoryUids||[]).length).toLocaleString("fr-FR")],
-  ["Joueurs déjà saint-marinais exclus",Number(result.excludedSammarinesePlayers||0).toLocaleString("fr-FR")]
+  ["Joueurs déjà saint-marinais exclus",Number(result.excludedSammarinesePlayers||0).toLocaleString("fr-FR")],
+  ["Joueurs avec archives de saisons détectées",Number(result.archivedSeasonPlayerCount||0).toLocaleString("fr-FR")]
  ].map(([label,value])=>'<div class="metric"><small>'+escapeHtml(label)+'</small><strong>'+escapeHtml(String(value))+'</strong></div>').join("");
  const multiClub=Array.isArray(result.multiClubPlayers)?result.multiClubPlayers:[];
  $("multiClubAudit").hidden=false;
