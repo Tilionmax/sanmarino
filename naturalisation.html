@@ -593,7 +593,8 @@ async function saveSeasonStats(result){
    clubs:Array.isArray(player.clubs)?player.clubs:[],
    currentClub:player.currentClub||null,
    databaseNationId:player.databaseNationId??null,
-   secondDatabaseNationIds:Array.isArray(player.secondDatabaseNationIds)?player.secondDatabaseNationIds:[]
+   secondDatabaseNationIds:Array.isArray(player.secondDatabaseNationIds)?player.secondDatabaseNationIds:[],
+   archivedSeasons:Array.isArray(player.archivedSeasons)?player.archivedSeasons:[]
   };
  }
  const seasonRef=doc(db,"users",currentUser.uid,"data","naturalisation-"+season.key);
@@ -616,6 +617,46 @@ async function saveSeasonStats(result){
   season:season.season,seasonStartYear:season.startYear,gameDate:result.gameDate,
   players:mergedPlayers,updatedAt:serverTimestamp()
  });
+
+ // Les archives FM sont stockées séparément des stats courantes. Pour chaque
+ // joueur/saison, on remplace la valeur archivée (jamais d'incrément), ce qui rend
+ // les analyses répétées idempotentes. season_year est un champ candidat fmsave :
+ // on ne retient que les années de saisons suivies, jusqu'à la saison courante.
+ const archivedBySeason={};
+ for(const player of players){
+  if(player.uid===null||player.uid===undefined)continue;
+  const uid=String(player.uid);
+  if(excludedUids.has(uid)||resetUids.has(uid))continue;
+  for(const archived of (Array.isArray(player.archivedSeasons)?player.archivedSeasons:[])){
+   const startYear=Number(archived.seasonYearCandidate);
+   const count=Number(archived.appearances)||0;
+   if(!Number.isInteger(startYear)||startYear<2026||startYear>season.startYear||count<=0)continue;
+   const key=startYear+"-"+(startYear+1);
+   if(!archivedBySeason[key])archivedBySeason[key]={startYear,players:{}};
+   const existing=archivedBySeason[key].players[uid]||{appearances:0,clubs:[]};
+   existing.appearances=count;
+   existing.clubs=[...new Set([...existing.clubs,...(Array.isArray(archived.clubs)?archived.clubs:[])])];
+   archivedBySeason[key].players[uid]=existing;
+  }
+ }
+ for(const [key,archive] of Object.entries(archivedBySeason)){
+  const archiveRef=doc(db,"users",currentUser.uid,"data","naturalisation-"+key);
+  const archiveSnap=await getDoc(archiveRef);
+  const archiveData=archiveSnap.exists()?(archiveSnap.data()||{}):{};
+  const archivePlayers={...(archiveData.players||{})};
+  for(const [uid,archived] of Object.entries(archive.players)){
+   if(excludedUids.has(uid)||resetUids.has(uid))continue;
+   const prior=archivePlayers[uid]||{};
+   archivePlayers[uid]={
+    ...prior,uid:Number(uid),archivedAppearances:archived.appearances,
+    clubs:[...new Set([...(Array.isArray(prior.clubs)?prior.clubs:[]),...archived.clubs])]
+   };
+  }
+  await setDoc(archiveRef,{
+   ...archiveData,season:key.replace("-","/"),seasonStartYear:archive.startYear,
+   players:archivePlayers,updatedAt:serverTimestamp()
+  });
+ }
  const snapshots=await getDocs(collection(db,"users",currentUser.uid,"data"));
  // Purger les exclusions des saisons antérieures pour qu'elles ne reviennent
  // ni dans l'historique ni dans les cumuls d'apparitions.
@@ -636,13 +677,13 @@ async function saveSeasonStats(result){
   if(Number(saved.seasonStartYear)<2026)return;
   Object.entries(saved.players||{}).forEach(([uid,entry])=>{
    if(excludedUids.has(String(uid)))return;
-   totals[uid]=(totals[uid]||0)+(Number(entry.appearances)||0);
+   totals[uid]=(totals[uid]||0)+Math.max(Number(entry.appearances)||0,Number(entry.archivedAppearances)||0);
   });
  });
  players.forEach(player=>{
   player.totalOfficialAppearances=totals[String(player.uid)]||0;
  });
- return {saved:true,season:season.season,playerCount:Object.keys(mergedPlayers).length};
+ return {saved:true,season:season.season,playerCount:Object.keys(mergedPlayers).length,archivedSeasonCount:Object.keys(archivedBySeason).length};
 }
 async function renderSaveResults(result,timing={}){
  const players=Array.isArray(result.players)?result.players:[];
