@@ -622,9 +622,12 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
             except (TypeError, ValueError):
                 tracked_player_history = {}
 
-            # Diagnostic uniquement : lire les archives de saisons conservées par FM.
-            # L'ordre des lignes n'étant pas garanti chronologique et l'année restant
-            # une valeur candidate, ces données ne modifient jamais le compteur.
+            # Lire les archives saisonnières de FM. Elles sont agrégées par joueur,
+            # année candidate et club suivi. Les amicaux / catégories non officielles
+            # sont exclus exactement comme dans les statistiques de saison courantes.
+            # fmsave précise que season_year n'a pas encore de sémantique confirmée :
+            # on expose donc explicitement cette année comme candidate au frontend.
+            archived_season_counts = {}
             archived_history_diagnostic = []
             archived_history_reader_error = None
             archived_history_rows_total = 0
@@ -664,6 +667,29 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                         "appearances": appearances(row),
                         "minutes": row.minutes
                     })
+                    kind_name = str(kind).casefold().rsplit(".", 1)[-1]
+                    archived_club_uid = getattr(row, "club_uid", None)
+                    year_candidate = getattr(row, "season_year", None)
+                    archived_count = appearances(row)
+                    if (
+                        row.player_uid is not None and row.player_uid >= 0
+                        and archived_club_uid in tracked_club_uids
+                        and ("league" in kind_name or "cup" in kind_name or "continental" in kind_name)
+                        and archived_count > 0
+                        and year_candidate is not None
+                    ):
+                        try:
+                            year_candidate = int(year_candidate)
+                        except (TypeError, ValueError):
+                            year_candidate = None
+                        if year_candidate is not None:
+                            archive_key = (int(row.player_uid), year_candidate)
+                            archive_entry = archived_season_counts.setdefault(
+                                archive_key, {"appearances": 0, "clubs": set()}
+                            )
+                            archive_entry["appearances"] += archived_count
+                            if row.club_name:
+                                archive_entry["clubs"].add(str(row.club_name))
             except Exception as exc:
                 archived_history_reader_error = type(exc).__name__ + ": " + str(exc)[:500]
                 messages.append(
@@ -771,6 +797,40 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                         entry["clubs"].append(club_name)
                 
 
+            # Injecter les agrégats d'archives dans les lignes joueur. L'année reste
+            # une candidate (fmsave ne confirme pas encore start/end-year) et sera
+            # validée côté Firebase par la saison de suivi correspondante.
+            for (uid, year_candidate), archived in archived_season_counts.items():
+                key = str(uid)
+                if key in excluded_staff_uids:
+                    continue
+                player = player_by_uid.get(uid)
+                if key not in rows:
+                    rows[key] = {
+                        "uid": uid,
+                        "name": player_name(player) if player else tracked_player_history.get(key, {}).get("name"),
+                        "age": player_age(player) if player else tracked_player_history.get(key, {}).get("age"),
+                        "position": player_positions(player) if player else tracked_player_history.get(key, {}).get("position"),
+                        "currentClub": player.club_name if player else tracked_player_history.get(key, {}).get("currentClub"),
+                        "currentClubUid": player.club_uid if player else None,
+                        "databaseNationId": database_nation_id(player.nation_id) if player else tracked_player_history.get(key, {}).get("databaseNationId"),
+                        "secondDatabaseNationIds": [value for value in (database_nation_id(n) for n in (player.second_nation_ids or ())) if value is not None] if player else tracked_player_history.get(key, {}).get("secondDatabaseNationIds", []),
+                        "clubs": [],
+                        "currentSeasonAppearances": 0,
+                        "archivedAppearances": 0,
+                        "archivedSeasons": []
+                    }
+                entry = rows[key]
+                for club_name in sorted(archived["clubs"]):
+                    if club_name and club_name not in entry["clubs"]:
+                        entry["clubs"].append(club_name)
+                entry["archivedSeasons"].append({
+                    "seasonYearCandidate": year_candidate,
+                    "appearances": archived["appearances"],
+                    "clubs": sorted(archived["clubs"])
+                })
+                entry["archivedAppearances"] += archived["appearances"]
+
             # Exclure uniquement les joueurs saint-marinais qui n'étaient pas
             # déjà suivis avant cette analyse. Un joueur déjà suivi qui obtient
             # la nationalité reste visible pour permettre sa modification dans l'éditeur.
@@ -811,6 +871,7 @@ def analyze_save(path, tracked_json, tracked_player_history_json="{}"):
                 "currentStatsRows": len(current_stats),
                 "currentStatsKinds": kind_counts,
                 "archivedHistoryRowsTotal": archived_history_rows_total,
+                "archivedSeasonPlayerCount": len(archived_season_counts),
                 "archivedHistoryTrackedPlayers": len(archived_history_players),
                 "archivedHistoryReaderError": archived_history_reader_error,
                 "archivedHistoryDiagnostic": archived_history_diagnostic,
