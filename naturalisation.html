@@ -166,6 +166,16 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
     </table>
    </div>
   </div>
+  <div class="audit-block">
+   <h3>Joueurs naturalisés</h3>
+   <p class="reader-note">Joueurs dont tu as confirmé avoir effectué la modification de nationalité dans FMRTE. Cette liste est conservée dans Firebase, même après une nouvelle analyse de la sauvegarde.</p>
+   <div class="table-wrap">
+    <table>
+     <thead><tr><th>Joueur / UID</th><th>Âge</th><th>Poste</th><th>Club actuel</th><th>Nationalités</th><th>Matchs saison en cours</th><th>Cumul depuis 2026/2027</th><th>Action</th></tr></thead>
+     <tbody id="naturalisedPlayerRows"></tbody>
+    </table>
+   </div>
+  </div>
   <p class="reader-note">Depuis la saison 2026/2027 uniquement : titularisations et entrées en jeu en championnat, coupes et compétitions continentales. Les amicaux et toutes les saisons antérieures sont exclus. Les statistiques de la saison analysée sont enregistrées automatiquement dans Firebase ; une nouvelle analyse de la même saison remplace ses chiffres au lieu de les additionner une deuxième fois.</p>
  </section>
 
@@ -437,6 +447,35 @@ const EXCLUSION_CHUNK_PREFIX="naturalisation-exclusions-";
 const EXCLUSION_CHUNK_SIZE=4000;
 function isNaturalisationSeasonSnapshot(snapshot){
  return /^naturalisation-\d{4}-\d{4}$/.test(snapshot.id);
+}
+const VALIDATED_PLAYER_PREFIX="naturalisation-validated-";
+async function loadValidatedPlayers(){
+ if(!currentUser)return [];
+ const snapshots=await getDocs(collection(db,"users",currentUser.uid,"data"));
+ return snapshots.docs
+  .filter(snapshot=>snapshot.id.startsWith(VALIDATED_PLAYER_PREFIX))
+  .map(snapshot=>({id:snapshot.id,...(snapshot.data()||{})}))
+  .filter(entry=>entry.uid!==undefined&&entry.player&&typeof entry.player==="object");
+}
+async function saveValidatedPlayer(player){
+ if(!currentUser)throw new Error("Aucun compte connecté.");
+ const uid=String(player.uid);
+ const snapshot={
+  uid:Number(player.uid),name:player.name||null,age:player.age??null,position:player.position||null,
+  currentClub:player.currentClub||null,databaseNationId:player.databaseNationId??null,
+  secondDatabaseNationIds:Array.isArray(player.secondDatabaseNationIds)?player.secondDatabaseNationIds:[],
+  currentSeasonAppearances:Number(player.currentSeasonAppearances)||0,
+  totalOfficialAppearances:Number(player.totalOfficialAppearances)||0,
+  archivedSeasons:Array.isArray(player.archivedSeasons)?player.archivedSeasons:[]
+ };
+ await setDoc(doc(db,"users",currentUser.uid,"data",VALIDATED_PLAYER_PREFIX+uid),{
+  uid:Number(player.uid),player:snapshot,validatedAt:serverTimestamp()
+ });
+ return {uid,player:snapshot};
+}
+async function removeValidatedPlayer(uid){
+ if(!currentUser)throw new Error("Aucun compte connecté.");
+ await deleteDoc(doc(db,"users",currentUser.uid,"data",VALIDATED_PLAYER_PREFIX+String(uid)));
 }
 async function loadExcludedPlayerUids(){
  if(!currentUser)return new Set();
@@ -747,6 +786,14 @@ async function renderSaveResults(result,timing={}){
  const multiClub=Array.isArray(result.multiClubPlayers)?result.multiClubPlayers:[];
  $("multiClubAudit").hidden=false;
  $("multiClubRows").innerHTML=multiClub.length?multiClub.map(player=>'<div class="audit-multi"><strong>'+escapeHtml(player.name||"Joueur inconnu")+'</strong> <span class="pill">UID '+escapeHtml(String(player.uid))+'</span><small>'+player.clubs.map(club=>escapeHtml(club.name)+': '+Number(club.appearances||0)+' match(s)').join(" · ")+' — Total : '+Number(player.totalAppearances||0)+' match(s)</small></div>').join(""):'<p class="reader-note">Aucun joueur détecté dans plusieurs clubs suivis pour cette saison.</p>';
+ let validatedPlayers=[];
+ let validationStorageReady=true;
+ try{validatedPlayers=await loadValidatedPlayers();}
+ catch(error){
+  validationStorageReady=false;
+  console.error("Chargement des joueurs naturalisés impossible :",error);
+  setReaderStatus("ANALYSE TERMINÉE — IMPOSSIBLE DE CHARGER LES VALIDATIONS FIREBASE. Les boutons de validation sont désactivés pour éviter toute perte de suivi.","failed");
+ }
  let sortKey=null,sortDirection=1,openPlayerUid=null;
  const sortHeaders=[...document.querySelectorAll("th[data-sort]")];
  const sortLabels={player:"Joueur / UID",age:"Âge",position:"Poste",club:"Club actuel",nationality:"Nationalités",current:"Matchs saison en cours",total:"Cumul depuis 2026/2027"};
@@ -792,10 +839,18 @@ async function renderSaveResults(result,timing={}){
     return av.localeCompare(bv,"fr",{sensitivity:"base",numeric:true})*sortDirection;
    });
   }
-  const inProgress=filtered.filter(player=>Number(player.totalOfficialAppearances||0)<100);
-  const toNaturalise=filtered.filter(player=>Number(player.totalOfficialAppearances||0)>=100);
+  const validatedByUid=new Map(validatedPlayers.map(entry=>[String(entry.uid),entry]));
+  const validatedUids=new Set(validatedByUid.keys());
+  const inProgress=filtered.filter(player=>Number(player.totalOfficialAppearances||0)<100&&!validatedUids.has(String(player.uid)));
+  const toNaturalise=filtered.filter(player=>Number(player.totalOfficialAppearances||0)>=100&&!validatedUids.has(String(player.uid)));
+  const currentByUid=new Map(players.map(player=>[String(player.uid),player]));
+  const naturalised=validatedPlayers.map(entry=>currentByUid.get(String(entry.uid))||entry.player)
+   .filter(player=>{
+    const searchable=[player.name,player.uid,player.age,player.position,player.currentClub,...(player.clubs||[])].join(" ").toLocaleLowerCase("fr");
+    return searchable.includes(query);
+   });
   $("playerSearchCount").textContent=(query?filtered.length.toLocaleString("fr-FR")+" joueur(s) trouvé(s)":"Tous les "+players.length.toLocaleString("fr-FR")+" joueurs")+
-   " — "+inProgress.length.toLocaleString("fr-FR")+" en cours, "+toNaturalise.length.toLocaleString("fr-FR")+" à naturaliser.";
+   " — "+inProgress.length.toLocaleString("fr-FR")+" en cours, "+toNaturalise.length.toLocaleString("fr-FR")+" à naturaliser, "+naturalised.length.toLocaleString("fr-FR")+" naturalisé(s).";
   const renderPlayerDetail=player=>{
    const seasons=Array.isArray(player.archivedSeasons)?player.archivedSeasons:[];
    const rows=seasons.slice().sort((a,b)=>Number(b.seasonYearCandidate)-Number(a.seasonYearCandidate)).flatMap(season=>{
@@ -810,15 +865,17 @@ async function renderSaveResults(result,timing={}){
     :'<p class="reader-note">Aucune archive saisonnière détaillée disponible pour ce joueur. Le cumul peut provenir des saisons déjà enregistrées dans Firebase.</p>';
    return '<tr class="player-detail-row"><td colspan="7"><div class="player-detail"><h4>Historique des apparitions — '+escapeHtml(player.name||"Nom non lu")+'</h4>'+table+'<p class="reader-note">Seules les apparitions en compétitions officielles sont affichées. Les matchs amicaux et autres catégories exclues du compteur ne figurent pas dans ce récapitulatif.</p></div></td></tr>';
   };
-  const rowHtml=(player,allowDetail=false)=>{
+  const rowHtml=(player,allowDetail=false,action=null)=>{
    const nationality=[formatNationality(player.databaseNationId),...(player.secondDatabaseNationIds||[]).map(formatNationality)].join(" / ");
    const current=Number(player.currentSeasonAppearances||0),total=Number(player.totalOfficialAppearances||0),uid=String(player.uid);
    const isOpen=allowDetail&&openPlayerUid===uid;
-   const main='<tr><td>'+(allowDetail?'<button type="button" class="player-toggle" data-player-uid="'+escapeHtml(uid)+'" aria-expanded="'+(isOpen?"true":"false")+'">'+(isOpen?"▾":"▸")+' '+escapeHtml(player.name||"Nom non lu")+'</button>':'<strong>'+escapeHtml(player.name||"Nom non lu")+'</strong>')+'<br><span class="pill">UID '+escapeHtml(uid)+'</span></td><td class="num">'+(player.age==null?"—":escapeHtml(String(player.age)))+'</td><td>'+escapeHtml(player.position||"—")+'</td><td>'+escapeHtml(player.currentClub||"—")+'</td><td>'+escapeHtml(nationality)+'</td><td class="num">'+current.toLocaleString("fr-FR")+'</td><td class="num"><strong>'+total.toLocaleString("fr-FR")+' / 100</strong></td></tr>';
+   const actionCell=action?'<td><button type="button" class="'+(action==="validate"?"primary ":"")+'" data-naturalisation-action="'+action+'" data-player-uid="'+escapeHtml(uid)+'" '+(!validationStorageReady?"disabled":"")+'>'+(action==="validate"?"Naturalisation effectuée":"Annuler")+'</button></td>':"";
+   const main='<tr><td>'+(allowDetail?'<button type="button" class="player-toggle" data-player-uid="'+escapeHtml(uid)+'" aria-expanded="'+(isOpen?"true":"false")+'">'+(isOpen?"▾":"▸")+' '+escapeHtml(player.name||"Nom non lu")+'</button>':'<strong>'+escapeHtml(player.name||"Nom non lu")+'</strong>')+'<br><span class="pill">UID '+escapeHtml(uid)+'</span></td><td class="num">'+(player.age==null?"—":escapeHtml(String(player.age)))+'</td><td>'+escapeHtml(player.position||"—")+'</td><td>'+escapeHtml(player.currentClub||"—")+'</td><td>'+escapeHtml(nationality)+'</td><td class="num">'+current.toLocaleString("fr-FR")+'</td><td class="num"><strong>'+total.toLocaleString("fr-FR")+' / 100</strong></td>'+actionCell+'</tr>';
    return main+(isOpen?renderPlayerDetail(player):"");
   };
   $("playerRows").innerHTML=inProgress.map(player=>rowHtml(player,true)).join("")||'<tr><td colspan="7">'+(query?"Aucun joueur en cours ne correspond à cette recherche.":"Aucun joueur en cours de naturalisation.")+'</td></tr>';
-  $("eligiblePlayerRows").innerHTML=toNaturalise.map(player=>rowHtml(player,false)).join("")||'<tr><td colspan="7">'+(query?"Aucun joueur à naturaliser ne correspond à cette recherche.":"Aucun joueur n’a encore atteint les 100 matchs officiels.")+'</td></tr>';
+  $("eligiblePlayerRows").innerHTML=toNaturalise.map(player=>rowHtml(player,false,"validate")).join("")||'<tr><td colspan="8">'+(query?"Aucun joueur à naturaliser ne correspond à cette recherche.":"Aucun joueur n’a encore atteint les 100 matchs officiels.")+'</td></tr>';
+  $("naturalisedPlayerRows").innerHTML=naturalised.map(player=>rowHtml(player,false,"undo")).join("")||'<tr><td colspan="8">'+(query?"Aucun joueur naturalisé ne correspond à cette recherche.":"Aucun joueur confirmé comme naturalisé pour le moment.")+'</td></tr>';
  };
  $("playerRows").addEventListener("click",event=>{
   const toggle=event.target.closest("[data-player-uid]");
@@ -827,6 +884,32 @@ async function renderSaveResults(result,timing={}){
   openPlayerUid=openPlayerUid===uid?null:uid;
   renderPlayerRows();
  });
+ const handleNaturalisationAction=async event=>{
+  const button=event.target.closest("[data-naturalisation-action]");
+  if(!button)return;
+  const uid=button.dataset.playerUid,action=button.dataset.naturalisationAction;
+  if(button.disabled)return;
+  button.disabled=true;
+  try{
+   if(action==="validate"){
+    const player=players.find(item=>String(item.uid)===uid);
+    if(!player)throw new Error("Joueur introuvable dans l’analyse actuelle.");
+    const saved=await saveValidatedPlayer(player);
+    validatedPlayers=validatedPlayers.filter(entry=>String(entry.uid)!==uid);
+    validatedPlayers.push({...saved,validatedAt:new Date()});
+   }else if(action==="undo"){
+    await removeValidatedPlayer(uid);
+    validatedPlayers=validatedPlayers.filter(entry=>String(entry.uid)!==uid);
+   }
+   renderPlayerRows();
+  }catch(error){
+   console.error("Validation de naturalisation impossible :",error);
+   alert("Impossible d’enregistrer cette action dans Firebase. Vérifie ta connexion puis réessaie.");
+   button.disabled=false;
+  }
+ };
+ $("eligiblePlayerRows").addEventListener("click",handleNaturalisationAction);
+ $("naturalisedPlayerRows").addEventListener("click",handleNaturalisationAction);
  $("playerSearch").value="";
  $("playerSearch").oninput=()=>{
   openPlayerUid=null;
