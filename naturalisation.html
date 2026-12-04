@@ -169,6 +169,7 @@ footer{color:var(--muted);text-align:center;padding:25px;font-size:12px}
   <div class="audit-block">
    <h3>Joueurs naturalisés</h3>
    <p class="reader-note">Joueurs dont tu as confirmé avoir effectué la modification de nationalité dans FMRTE. Cette liste est conservée dans Firebase, même après une nouvelle analyse de la sauvegarde.</p>
+   <p class="reader-note">« Annuler » retire uniquement la confirmation. Si le joueur est déjà saint-marinais dans la sauvegarde chargée, il restera exclu des listes de joueurs à naturaliser jusqu’à ce que sa nationalité soit de nouveau modifiée dans FMRTE.</p>
    <div class="table-wrap">
     <table>
      <thead><tr><th>Joueur / UID</th><th>Âge</th><th>Poste</th><th>Club actuel</th><th>Nationalités</th><th>Matchs saison en cours</th><th>Cumul depuis 2026/2027</th><th>Action</th></tr></thead>
@@ -866,7 +867,7 @@ async function renderSaveResults(result,timing={}){
    return '<tr class="player-detail-row"><td colspan="7"><div class="player-detail"><h4>Historique des apparitions — '+escapeHtml(player.name||"Nom non lu")+'</h4>'+table+'<p class="reader-note">Seules les apparitions en compétitions officielles sont affichées. Les matchs amicaux et autres catégories exclues du compteur ne figurent pas dans ce récapitulatif.</p></div></td></tr>';
   };
   const rowHtml=(player,allowDetail=false,action=null)=>{
-   const nationality=[formatNationality(player.databaseNationId),...(player.secondDatabaseNationIds||[]).map(formatNationality)].join(" / ");
+   const nationality=action==="undo"?"Saint-Marin (confirmé manuellement)":[formatNationality(player.databaseNationId),...(player.secondDatabaseNationIds||[]).map(formatNationality)].join(" / ");
    const current=Number(player.currentSeasonAppearances||0),total=Number(player.totalOfficialAppearances||0),uid=String(player.uid);
    const isOpen=allowDetail&&openPlayerUid===uid;
    const actionCell=action?'<td><button type="button" class="'+(action==="validate"?"primary ":"")+'" data-naturalisation-action="'+action+'" data-player-uid="'+escapeHtml(uid)+'" '+(!validationStorageReady?"disabled":"")+'>'+(action==="validate"?"Naturalisation effectuée":"Annuler")+'</button></td>':"";
