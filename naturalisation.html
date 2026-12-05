@@ -446,8 +446,68 @@ function formatSize(bytes){if(bytes<1024)return bytes+" octets";if(bytes<1024*10
 function setReaderStatus(message,state="loading"){const el=$("readerProgress");el.textContent=message;el.classList.remove("loading","failed","good");if(state)el.classList.add(state);}
 const EXCLUSION_CHUNK_PREFIX="naturalisation-exclusions-";
 const EXCLUSION_CHUNK_SIZE=4000;
+function getNaturalisationSeasonKeyFromId(id){
+ const match=String(id).match(/^naturalisation-(\d{4})-(\d{4})(?:-part-\d{4})?$/);
+ return match?match[1]+"-"+match[2]:null;
+}
 function isNaturalisationSeasonSnapshot(snapshot){
- return /^naturalisation-\d{4}-\d{4}$/.test(snapshot.id);
+ return !!getNaturalisationSeasonKeyFromId(snapshot.id);
+}
+function collectNaturalisationSeasonMaps(snapshots){
+ const seasons=new Map();
+ snapshots.forEach(snapshot=>{
+  const key=getNaturalisationSeasonKeyFromId(snapshot.id);
+  if(!key)return;
+  const data=snapshot.data()||{};
+  if(!seasons.has(key))seasons.set(key,{key,startYear:Number(data.seasonStartYear)||Number(key.slice(0,4)),metadata:{},players:{}});
+  const season=seasons.get(key);
+  season.metadata={...season.metadata,...data};
+  Object.assign(season.players,data.players||{});
+ });
+ return seasons;
+}
+const SEASON_CHUNK_TARGET_BYTES=450*1024;
+function splitSeasonPlayersIntoChunks(players){
+ const chunks=[];
+ let current={},currentBytes=2;
+ for(const [uid,entry] of Object.entries(players||{})){
+  const entryBytes=new TextEncoder().encode(JSON.stringify({[uid]:entry})).length;
+  if(entryBytes+2>SEASON_CHUNK_TARGET_BYTES)throw new Error("Les données du joueur UID "+uid+" dépassent à elles seules la taille maximale prévue pour un bloc Firebase.");
+  if(Object.keys(current).length&&currentBytes+entryBytes>SEASON_CHUNK_TARGET_BYTES){
+   chunks.push(current);current={};currentBytes=2;
+  }
+  current[uid]=entry;currentBytes+=entryBytes+1;
+ }
+ if(Object.keys(current).length||!chunks.length)chunks.push(current);
+ return chunks;
+}
+async function writeNaturalisationSeason(key,seasonData){
+ const baseRef=doc(db,"users",currentUser.uid,"data","naturalisation-"+key);
+ const chunks=splitSeasonPlayersIntoChunks(seasonData.players||{});
+ const chunkPrefix="naturalisation-"+key+"-part-";
+ const existing=await getDocs(collection(db,"users",currentUser.uid,"data"));
+ const oldParts=existing.docs.filter(snapshot=>snapshot.id.startsWith(chunkPrefix));
+ for(let index=0;index<chunks.length;index++){
+  const partId=chunkPrefix+String(index).padStart(4,"0");
+  await setDoc(doc(db,"users",currentUser.uid,"data",partId),{
+   season:seasonData.season||key.replace("-","/"),
+   seasonStartYear:seasonData.startYear||Number(key.slice(0,4)),
+   gameDate:seasonData.gameDate||null,
+   players:chunks[index],storage:"chunked",partIndex:index,partCount:chunks.length,
+   updatedAt:serverTimestamp()
+  });
+ }
+ await setDoc(baseRef,{
+  season:seasonData.season||key.replace("-","/"),
+  seasonStartYear:seasonData.startYear||Number(key.slice(0,4)),
+  gameDate:seasonData.gameDate||null,
+  storage:"chunked",partCount:chunks.length,playerCount:Object.keys(seasonData.players||{}).length,
+  updatedAt:serverTimestamp()
+ });
+ for(const snapshot of oldParts){
+  const match=snapshot.id.match(/-part-(\d{4})$/);
+  if(match&&Number(match[1])>=chunks.length)await deleteDoc(doc(db,"users",currentUser.uid,"data",snapshot.id));
+ }
 }
 const VALIDATED_PLAYER_PREFIX="naturalisation-validated-";
 async function loadValidatedPlayers(){
@@ -528,11 +588,10 @@ async function loadTrackedPlayerHistory(){
  const trackedSet=new Set(trackedClubNames.map(name=>String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
  const excludedList=[...excludedUids];
  const history={_excludedSammarineseUids:excludedList,_excludedStaffUids:excludedList};
- snapshots.forEach(snapshot=>{
-  if(!isNaturalisationSeasonSnapshot(snapshot))return;
-  const saved=snapshot.data()||{};
-  if(Number(saved.seasonStartYear)<2026)return;
-  Object.entries(saved.players||{}).forEach(([uid,entry])=>{
+ const seasons=collectNaturalisationSeasonMaps(snapshots.docs);
+ seasons.forEach(season=>{
+  if(season.startYear<2026)return;
+  Object.entries(season.players).forEach(([uid,entry])=>{
    if(excludedUids.has(String(uid)))return;
    const clubs=Array.isArray(entry.clubs)?entry.clubs:[];
    const wasTracked=clubs.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
@@ -648,39 +707,37 @@ async function saveSeasonStats(result){
    archivedSeasons:Array.isArray(player.archivedSeasons)?player.archivedSeasons:[]
   };
  }
- const seasonRef=doc(db,"users",currentUser.uid,"data","naturalisation-"+season.key);
- const previousSeason=await getDoc(seasonRef);
+ const snapshots=await getDocs(collection(db,"users",currentUser.uid,"data"));
+ const seasonMaps=collectNaturalisationSeasonMaps(snapshots.docs);
  const trackedSet=new Set(trackedClubNames.map(name=>String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
- const previousPlayers=previousSeason.exists()?(previousSeason.data().players||{}):{};
  const excludedUids=await loadExcludedPlayerUids();
  (result.excludedPlayerUids||[]).forEach(uid=>excludedUids.add(String(uid)));
+ const getSeasonMap=(key,startYear)=>{
+  if(!seasonMaps.has(key))seasonMaps.set(key,{key,startYear:Number(startYear)||Number(key.slice(0,4)),metadata:{},players:{}});
+  return seasonMaps.get(key);
+ };
+ const currentSeason=getSeasonMap(season.key,season.startYear);
+ const previousPlayers=currentSeason.players;
  const mergedPlayers={};
  Object.entries(previousPlayers).forEach(([uid,entry])=>{
   if(excludedUids.has(String(uid))||resetUids.has(String(uid)))return;
   const priorClubs=Array.isArray(entry.clubs)?entry.clubs:[];
-  if(priorClubs.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()))){
-   mergedPlayers[uid]=entry;
-  }
+  if(priorClubs.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim())))mergedPlayers[uid]=entry;
  });
  Object.assign(mergedPlayers,playersByUid);
+ currentSeason.players=mergedPlayers;
+ currentSeason.metadata={...currentSeason.metadata,season:season.season,seasonStartYear:season.startYear,gameDate:result.gameDate};
  await saveExcludedPlayerUids(excludedUids);
- await setDoc(seasonRef,{
-  season:season.season,seasonStartYear:season.startYear,gameDate:result.gameDate,
-  players:mergedPlayers,updatedAt:serverTimestamp()
- });
 
- // Les archives FM sont stockées séparément des stats courantes. Pour chaque
- // joueur/saison, on remplace la valeur archivée (jamais d'incrément), ce qui rend
- // les analyses répétées idempotentes. season_year est un champ candidat fmsave :
- // on ne retient que les années de saisons suivies, jusqu'à la saison courante.
+ // Les archives FM remplacent les valeurs de chaque joueur/saison : une nouvelle
+ // analyse ne peut donc jamais additionner une deuxième fois les mêmes apparitions.
  const archivedBySeason={};
  for(const player of players){
   if(player.uid===null||player.uid===undefined)continue;
   const uid=String(player.uid);
   if(excludedUids.has(uid)||resetUids.has(uid))continue;
   for(const archived of (Array.isArray(player.archivedSeasons)?player.archivedSeasons:[])){
-   const startYear=Number(archived.seasonYearCandidate);
-   const count=Number(archived.appearances)||0;
+   const startYear=Number(archived.seasonYearCandidate),count=Number(archived.appearances)||0;
    if(!Number.isInteger(startYear)||startYear<2026||startYear>season.startYear||count<=0)continue;
    const key=startYear+"-"+(startYear+1);
    if(!archivedBySeason[key])archivedBySeason[key]={startYear,players:{}};
@@ -691,42 +748,40 @@ async function saveSeasonStats(result){
   }
  }
  for(const [key,archive] of Object.entries(archivedBySeason)){
-  const archiveRef=doc(db,"users",currentUser.uid,"data","naturalisation-"+key);
-  const archiveSnap=await getDoc(archiveRef);
-  const archiveData=archiveSnap.exists()?(archiveSnap.data()||{}):{};
-  const archivePlayers={...(archiveData.players||{})};
+  const target=getSeasonMap(key,archive.startYear);
   for(const [uid,archived] of Object.entries(archive.players)){
    if(excludedUids.has(uid)||resetUids.has(uid))continue;
-   const prior=archivePlayers[uid]||{};
-   archivePlayers[uid]={
+   const prior=target.players[uid]||{};
+   target.players[uid]={
     ...prior,uid:Number(uid),archivedAppearances:archived.appearances,
     clubs:[...new Set([...(Array.isArray(prior.clubs)?prior.clubs:[]),...archived.clubs])]
    };
   }
-  await setDoc(archiveRef,{
-   ...archiveData,season:key.replace("-","/"),seasonStartYear:archive.startYear,
-   players:archivePlayers,updatedAt:serverTimestamp()
-  });
+  target.metadata={...target.metadata,season:key.replace("-","/"),seasonStartYear:archive.startYear};
  }
- const snapshots=await getDocs(collection(db,"users",currentUser.uid,"data"));
- // Purger les exclusions des saisons antérieures pour qu'elles ne reviennent
- // ni dans l'historique ni dans les cumuls d'apparitions.
- for(const snapshot of snapshots.docs){
-  if(!isNaturalisationSeasonSnapshot(snapshot))continue;
-  const saved=snapshot.data()||{},cleanedPlayers={};
-  let changed=false;
-  Object.entries(saved.players||{}).forEach(([uid,entry])=>{
-   if(excludedUids.has(String(uid))||resetUids.has(String(uid))){changed=true;return;}
-   cleanedPlayers[uid]=entry;
+
+ // Nettoyer les joueurs exclus/réinitialisés dans toutes les saisons, y compris
+ // les anciens documents monolithiques avant leur migration vers les blocs.
+ for(const target of seasonMaps.values()){
+  for(const uid of Object.keys(target.players)){
+   if(excludedUids.has(String(uid))||resetUids.has(String(uid)))delete target.players[uid];
+  }
+ }
+ // Écrire chaque saison sous forme de blocs inférieurs à 450 Kio. Le document
+ // historique sans suffixe devient un index léger ; les anciens joueurs sont
+ // migrés dans les blocs avant que le document volumineux soit remplacé.
+ for(const target of seasonMaps.values()){
+  await writeNaturalisationSeason(target.key,{
+   season:target.metadata.season||target.key.replace("-","/"),
+   startYear:target.startYear,
+   gameDate:target.metadata.gameDate||null,
+   players:target.players
   });
-  if(changed)await setDoc(doc(db,"users",currentUser.uid,"data",snapshot.id),{...saved,players:cleanedPlayers,updatedAt:serverTimestamp()});
  }
  const totals={};
- snapshots.forEach(snapshot=>{
-  if(!isNaturalisationSeasonSnapshot(snapshot))return;
-  const saved=snapshot.data()||{};
-  if(Number(saved.seasonStartYear)<2026)return;
-  Object.entries(saved.players||{}).forEach(([uid,entry])=>{
+ seasonMaps.forEach(target=>{
+  if(target.startYear<2026)return;
+  Object.entries(target.players).forEach(([uid,entry])=>{
    if(excludedUids.has(String(uid))||resetUids.has(String(uid)))return;
    totals[uid]=(totals[uid]||0)+Math.max(Number(entry.appearances)||0,Number(entry.archivedAppearances)||0);
   });
