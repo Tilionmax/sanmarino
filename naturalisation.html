@@ -809,6 +809,27 @@ async function saveSeasonStats(result){
  });
  players.forEach(player=>{
   player.totalOfficialAppearances=totals[String(player.uid)]||0;
+  // Les archives du fichier FM fournissent le détail par club. Pour les saisons
+  // déjà enregistrées dans Firebase, reconstruire une ligne par saison afin que
+  // l'historique reste visible même si FM ne restitue plus ces anciennes archives.
+  const detailedSeasons=Array.isArray(player.archivedSeasons)?player.archivedSeasons:[];
+  const detailedYears=new Set(detailedSeasons.map(item=>Number(item.seasonYearCandidate)));
+  for(const savedSeason of seasonMaps.values()){
+   const savedEntry=savedSeason.players[String(player.uid)];
+   const archivedAppearances=Number(savedEntry?.archivedAppearances)||0;
+   if(!savedEntry||archivedAppearances<=0||detailedYears.has(Number(savedSeason.startYear)))continue;
+   const savedClubs=Array.isArray(savedEntry.clubs)?savedEntry.clubs.filter(Boolean):[];
+   detailedSeasons.push({
+    seasonYearCandidate:Number(savedSeason.startYear),
+    appearances:archivedAppearances,
+    clubs:[{
+     name:savedClubs.length?savedClubs.join(" · "):"Archives Firebase",
+     officialAppearances:archivedAppearances
+    }],
+    source:"Firebase"
+   });
+  }
+  player.archivedSeasons=detailedSeasons;
  });
  return {saved:true,season:season.season,playerCount:Object.keys(mergedPlayers).length,archivedSeasonCount:Object.keys(archivedBySeason).length};
 }
