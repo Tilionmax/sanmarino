@@ -755,6 +755,18 @@ async function saveSeasonStats(result){
  // Les archives FM remplacent les valeurs de chaque joueur/saison : une nouvelle
  // analyse ne peut donc jamais additionner une deuxième fois les mêmes apparitions.
  const archivedBySeason={};
+ const normalizeArchivedClubs=clubs=>{
+  const byName=new Map();
+  for(const club of (Array.isArray(clubs)?clubs:[])){
+   const name=typeof club==="string"?club:club?.name||club?.clubName||club?.club_name||"";
+   if(!name)continue;
+   const key=String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim();
+   const officialAppearances=Number(typeof club==="object"?club.officialAppearances??club.appearances:0)||0;
+   if(!byName.has(key))byName.set(key,{name:String(name),officialAppearances:0});
+   byName.get(key).officialAppearances=Math.max(byName.get(key).officialAppearances,officialAppearances);
+  }
+  return [...byName.values()];
+ };
  for(const player of players){
   if(player.uid===null||player.uid===undefined)continue;
   const uid=String(player.uid);
@@ -766,7 +778,7 @@ async function saveSeasonStats(result){
    if(!archivedBySeason[key])archivedBySeason[key]={startYear,players:{}};
    const existing=archivedBySeason[key].players[uid]||{appearances:0,clubs:[]};
    existing.appearances=count;
-   existing.clubs=[...new Set([...existing.clubs,...(Array.isArray(archived.clubs)?archived.clubs:[])])];
+   existing.clubs=normalizeArchivedClubs([...existing.clubs,...(Array.isArray(archived.clubs)?archived.clubs:[])]);
    archivedBySeason[key].players[uid]=existing;
   }
  }
@@ -777,7 +789,7 @@ async function saveSeasonStats(result){
    const prior=target.players[uid]||{};
    target.players[uid]={
     ...prior,uid:Number(uid),archivedAppearances:archived.appearances,
-    clubs:[...new Set([...(Array.isArray(prior.clubs)?prior.clubs:[]),...archived.clubs])]
+    clubs:normalizeArchivedClubs([...(Array.isArray(prior.clubs)?prior.clubs:[]),...archived.clubs])
    };
   }
   target.metadata={...target.metadata,season:key.replace("-","/"),seasonStartYear:archive.startYear};
@@ -825,8 +837,8 @@ async function saveSeasonStats(result){
    const savedAppearances=Number(savedEntry?.appearances)||0;
    const seasonAppearances=archivedAppearances>0?archivedAppearances:(Number(savedSeason.startYear)<season.startYear?savedAppearances:0);
    if(!savedEntry||seasonAppearances<=0||detailedYears.has(Number(savedSeason.startYear)))continue;
-   const savedClubs=Array.isArray(savedEntry.clubs)?savedEntry.clubs:[];
-   const savedClubNames=savedClubs.map(club=>typeof club==="string"?club:club?.name||club?.clubName||"").filter(Boolean);
+   const savedClubs=normalizeArchivedClubs(savedEntry.clubs);
+   const savedClubNames=savedClubs.map(club=>club.name).filter(Boolean);
    detailedSeasons.push({
     seasonYearCandidate:Number(savedSeason.startYear),
     appearances:seasonAppearances,
