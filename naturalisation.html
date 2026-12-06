@@ -615,7 +615,8 @@ async function loadTrackedPlayerHistory(){
   Object.entries(season.players).forEach(([uid,entry])=>{
    if(excludedUids.has(String(uid)))return;
    const clubs=Array.isArray(entry.clubs)?entry.clubs:[];
-   const wasTracked=clubs.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
+   const clubNames=clubs.map(club=>typeof club==="string"?club:club?.name||club?.clubName||"").filter(Boolean);
+   const wasTracked=clubNames.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim()));
    if(!wasTracked)return;
    if(!history[uid])history[uid]={uid:Number(uid),name:entry.name||null,currentClub:entry.currentClub||null,clubs:[],databaseNationId:entry.databaseNationId??null,secondDatabaseNationIds:Array.isArray(entry.secondDatabaseNationIds)?entry.secondDatabaseNationIds:[]};
    const target=history[uid];
@@ -623,7 +624,7 @@ async function loadTrackedPlayerHistory(){
    if(entry.currentClub)target.currentClub=entry.currentClub;
    if(entry.databaseNationId!==undefined&&entry.databaseNationId!==null)target.databaseNationId=entry.databaseNationId;
    if(Array.isArray(entry.secondDatabaseNationIds)&&entry.secondDatabaseNationIds.length)target.secondDatabaseNationIds=entry.secondDatabaseNationIds;
-   clubs.forEach(name=>{if(name&&!target.clubs.includes(name))target.clubs.push(name);});
+   clubNames.forEach(name=>{if(name&&!target.clubs.includes(name))target.clubs.push(name);});
   });
  });
  return history;
@@ -743,7 +744,8 @@ async function saveSeasonStats(result){
  Object.entries(previousPlayers).forEach(([uid,entry])=>{
   if(excludedUids.has(String(uid))||resetUids.has(String(uid)))return;
   const priorClubs=Array.isArray(entry.clubs)?entry.clubs:[];
-  if(priorClubs.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim())))mergedPlayers[uid]=entry;
+  const priorClubNames=priorClubs.map(club=>typeof club==="string"?club:club?.name||club?.clubName||"").filter(Boolean);
+  if(priorClubNames.some(name=>trackedSet.has(String(name).normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").toLocaleLowerCase("fr").trim())))mergedPlayers[uid]=entry;
  });
  Object.assign(mergedPlayers,playersByUid);
  currentSeason.players=mergedPlayers;
@@ -817,14 +819,20 @@ async function saveSeasonStats(result){
   for(const savedSeason of seasonMaps.values()){
    const savedEntry=savedSeason.players[String(player.uid)];
    const archivedAppearances=Number(savedEntry?.archivedAppearances)||0;
-   if(!savedEntry||archivedAppearances<=0||detailedYears.has(Number(savedSeason.startYear)))continue;
-   const savedClubs=Array.isArray(savedEntry.clubs)?savedEntry.clubs.filter(Boolean):[];
+   // Les anciennes versions enregistraient parfois la saison avec "appearances"
+   // avant qu'elle ne soit renommée "archivedAppearances". Une saison antérieure
+   // à la saison actuelle doit rester visible avec l'une ou l'autre structure.
+   const savedAppearances=Number(savedEntry?.appearances)||0;
+   const seasonAppearances=archivedAppearances>0?archivedAppearances:(Number(savedSeason.startYear)<season.startYear?savedAppearances:0);
+   if(!savedEntry||seasonAppearances<=0||detailedYears.has(Number(savedSeason.startYear)))continue;
+   const savedClubs=Array.isArray(savedEntry.clubs)?savedEntry.clubs:[];
+   const savedClubNames=savedClubs.map(club=>typeof club==="string"?club:club?.name||club?.clubName||"").filter(Boolean);
    detailedSeasons.push({
     seasonYearCandidate:Number(savedSeason.startYear),
-    appearances:archivedAppearances,
+    appearances:seasonAppearances,
     clubs:[{
-     name:savedClubs.length?savedClubs.join(" · "):"Archives Firebase",
-     officialAppearances:archivedAppearances
+     name:savedClubNames.length?savedClubNames.join(" · "):"Archives Firebase",
+     officialAppearances:seasonAppearances
     }],
     source:"Firebase"
    });
