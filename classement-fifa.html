@@ -56,13 +56,13 @@ header{padding:30px max(20px,calc((100% - 1120px)/2));border-bottom:1px solid va
 
 <section class="card">
 <h2>2 · Graphique du classement FIFA</h2>
-<p class="muted">Une courbe qui monte représente une progression vers une meilleure place (ex. passer de 210e à 205e).</p>
+<p class="muted">Trois dernières années de résultats. Chaque match reste espacé régulièrement ; fais défiler horizontalement pour parcourir les résultats. Une courbe qui monte représente une progression vers une meilleure place.</p>
 <div class="chart-wrap"><div class="chart-scroll"><canvas id="rankChart" aria-label="Graphique de l'évolution de la place au classement"></canvas></div><div class="chart-tooltip" role="status"></div></div>
 </section>
 
 <section class="card">
 <h2>3 · Graphique des points FIFA</h2>
-<p class="muted">Le graphique reprend le total de points saisi après chaque match.</p>
+<p class="muted">Affiche les matchs des trois dernières années. Chaque match reste espacé régulièrement ; fais défiler horizontalement pour parcourir les résultats.</p>
 <div class="chart-wrap"><div class="chart-scroll"><canvas id="pointsChart" aria-label="Graphique de l'évolution des points FIFA"></canvas></div><div class="chart-tooltip" role="status"></div></div>
 </section>
 </div></div>
@@ -79,6 +79,7 @@ try{const saved=JSON.parse(localStorage.getItem(STORE)||'null');if(saved&&Array.
 function save(){localStorage.setItem(STORE,JSON.stringify(data))}
 function validStart(){return Number.isFinite(Number(data.startPoints))&&data.startPoints!==null&&data.startPoints!==''&&Number(data.startPoints)>=0}
 function series(){const dated=data.matches.map(m=>m.date).filter(Boolean).sort();const baseDate=dated.length?new Date(new Date(dated[0]+'T12:00:00').getTime()-86400000).toISOString().slice(0,10):null;const out=[];if(validStart())out.push({label:'Départ',date:baseDate,points:Number(data.startPoints),rank:data.startRank?Number(data.startRank):null});data.matches.forEach((m,i)=>{out.push({label:m.date||('Match '+(i+1)),date:m.date||null,points:Number(m.points),rank:m.rank?Number(m.rank):null,opponent:m.opponent})});return out}
+function lastThreeYears(values){const dated=values.filter(v=>v.date&&Number.isFinite(new Date(v.date+'T12:00:00').getTime()));if(!dated.length)return values;const latest=new Date(Math.max(...dated.map(v=>new Date(v.date+'T12:00:00').getTime())));const cutoff=new Date(latest);cutoff.setFullYear(cutoff.getFullYear()-3);return values.filter(v=>v.date&&Number.isFinite(new Date(v.date+'T12:00:00').getTime())&&new Date(v.date+'T12:00:00')>=cutoff)}
 function drawChart(canvas,values,kind){
 const wrap=canvas.closest('.chart-wrap'),scroll=canvas.parentElement,tooltip=wrap.querySelector('.chart-tooltip'),dpr=window.devicePixelRatio||1,viewW=Math.max(300,scroll.clientWidth),h=Math.max(180,scroll.clientHeight);
 const dated=values.filter(v=>kind==='points'?Number.isFinite(Number(v.points)):Number.isFinite(Number(v.rank)));
@@ -96,7 +97,7 @@ if(!canvas.dataset.tooltipBound){canvas.dataset.tooltipBound='1';canvas.addEvent
 scroll.scrollLeft=scroll.scrollWidth-scroll.clientWidth;
 }
 function render(){const ready=validStart();const all=series();const last=all[all.length-1];const first=all[0];$('currentPoints').textContent=ready?fmt(last.points)+' pts':'—';$('pointsChange').textContent=ready?signed(last.points-first.points)+' pts':'—';$('pointsChange').className='';if(ready)$('pointsChange').classList.add(last.points-first.points>=0?'positive':'negative');$('currentRank').textContent=last&&last.rank?last.rank+'e':'—';const rd=last&&first&&last.rank&&first.rank?first.rank-last.rank:null;$('rankChange').textContent=rd===null?'—':(rd>0?'+'+rd:rd<0?String(rd):'0')+' place(s)';$('rankChange').className=rd===null?'':rd>=0?'positive':'negative';$('matchCount').textContent=data.matches.length+' match(s) enregistré(s).';
-drawChart($('pointsChart'),all,'points');drawChart($('rankChart'),all,'rank');
+const chartData=lastThreeYears(all);drawChart($('pointsChart'),chartData,'points');drawChart($('rankChart'),chartData,'rank');
 let previous=ready?Number(data.startPoints):null;const rows=data.matches.map((m,i)=>{const delta=previous===null?null:Number(m.points)-previous;previous=Number(m.points);return '<tr><td>'+(i+1)+'</td><td>'+esc(m.date||'—')+'</td><td>'+esc(m.opponent||'—')+'</td><td>'+esc(m.result||'—')+'</td><td><strong>'+fmt(m.points)+' pts</strong></td><td class="'+(delta===null?'':delta>=0?'positive':'negative')+'"><strong>'+(delta===null?'—':signed(delta)+' pts')+'</strong></td><td>'+(m.rank?m.rank+'e':'—')+'</td><td><button data-edit="'+i+'">Modifier</button> <button class="danger" data-delete="'+i+'">×</button></td></tr>'}).join('');
 $('history').innerHTML=ready?'<table><thead><tr><th>#</th><th>Date</th><th>Adversaire</th><th>Résultat</th><th>Total après match</th><th>Évolution</th><th>Classement</th><th>Actions</th></tr></thead><tbody><tr><td>Départ</td><td>—</td><td>—</td><td>—</td><td><strong>'+fmt(first.points)+' pts</strong></td><td>—</td><td>'+(first.rank?first.rank+'e':'—')+'</td><td>—</td></tr>'+rows+'</tbody></table>':'<div class="empty">Renseigne et enregistre ton total de points de départ.</div>';
 }
